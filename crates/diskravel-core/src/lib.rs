@@ -15,7 +15,11 @@
 //! scanner, the TUI, the GUI and report generation alike.
 
 mod index;
+mod search;
+mod sort;
 
 pub use index::{
     Entry, EntryId, EntryKind, EntryMeta, FileId, Index, IndexBuilder, ScanIssue, ScanIssueKind,
 };
+pub use search::{name_matches, search, SearchHit, SearchOptions};
+pub use sort::{sort_ids, SortKey, SortOrder};

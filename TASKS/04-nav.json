@@ -1,7 +1,7 @@
 {
   "title": "F-04: Навигация по иерархии",
   "priority": "P0",
-  "status": "todo",
+  "status": "done",
   "description": "Пользователь может входить в каталог, возвращаться назад, видеть breadcrumb navigation. Поддержка истории пути.",
   "tasks": [
     "Breadcrumb компонент (React/Tauri)",
@@ -14,7 +14,11 @@
     "Breadcrumb показывает путь к root",
     "Hotkeys работают в GUI и TUI"
   ],
-  "links_to_files": ["skills/nav.tsx"],
+  "links_to_files": [
+    "apps/gui/dist/main.js",
+    "apps/tui/src/app.rs",
+    "apps/gui/README.md"
+  ],
   "estimated_hours": 12,
   "created_at": "2026-12-02"
 }

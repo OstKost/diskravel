@@ -41,8 +41,11 @@ TASKS/KANBAN.md        # KANBAN board для задач MVP
 
 ## 📋 Быстрый старт
 
-**Текущая фаза:** Etap 0 → Etap 1 (Core Scanner)  
-**Что делаем:** Реализация параллельного сканирования FS на Rust.
+**Текущая фаза:** Etap 3 (Desktop GUI) и Etap 4 (безопасное удаление) завершены;
+следующий — Etap 5 (developer cleanup, снапшоты/diff).  
+**Что готово:** сканер, `diskravel` CLI, `diskravel-tui`, `diskravel-gui`
+(Tauri + Canvas), отчёты, gates/trash/permanent delete с журналом, CI на
+Ubuntu/macOS/Windows.
 
 ### Ключевые артефакты:
 - [`PRD.md`](../.docs/PRD.md) — требования F-01..F-15

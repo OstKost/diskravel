@@ -1,0 +1,76 @@
+name: Bug report
+description: Сообщить об ошибке в сканере, CLI, TUI или отчётах
+title: "[bug] "
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Спасибо за отчёт! Не публикуйте здесь приватные пути и содержимое
+        файлов. Для проблем безопасности используйте Security → Report a
+        vulnerability.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Что произошло
+      description: Краткое описание проблемы и ожидаемое поведение.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Как воспроизвести
+      description: Команды, структура каталогов и шаги.
+      placeholder: |
+        1. diskravel scan ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Версия Diskravel
+      description: Вывод `diskravel --version` или commit hash.
+      placeholder: "0.1.0 / ac3eaeb"
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Платформа
+      options:
+        - Linux
+        - macOS
+        - Windows
+        - Другая
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Компонент
+      options:
+        - Scanner
+        - CLI
+        - TUI
+        - Report export
+        - Документация
+        - Другое
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Логи и вывод
+      description: Полный текст ошибки и релевантный вывод (без приватных данных).
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Проверки
+      options:
+        - label: Я проверил, что такой issue ещё не создан
+          required: true
+        - label: Это не проблема безопасности
+          required: true

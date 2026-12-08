@@ -1,7 +1,7 @@
 {
   "title": "F-05: Сортировка объектов",
   "priority": "P0",
-  "status": "todo",
+  "status": "done",
   "description": "Сортировка результатов сканирования по размерам, имени (asc/desc), дате изменения (mtime/ctime/atime), числу файлов.",
   "tasks": [
     "API sortBy(criteria)",
@@ -14,7 +14,11 @@
     "GUI dropdown работает с debounce",
     "TUI: горячие клавиши s/circle"
   ],
-  "links_to_files": ["crates/diskravel-core/src/sort.rs"],
+  "links_to_files": [
+    "crates/diskravel-core/src/sort.rs",
+    "apps/tui/src/app.rs",
+    "apps/gui/dist/main.js"
+  ],
   "estimated_hours": 8,
   "created_at": "2026-12-02"
 }

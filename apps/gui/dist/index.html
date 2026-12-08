@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Diskravel</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header id="topbar">
+      <div class="brand" id="brand">
+        <span class="logo">◔</span>
+        <span>Diskravel</span>
+      </div>
+      <nav id="breadcrumb" class="breadcrumb" aria-label="Breadcrumb"></nav>
+      <div class="toolbar">
+        <button class="ghost" id="btn-rescan" title="Scan the current root again">Rescan</button>
+        <button class="ghost" id="btn-theme" title="Toggle dark / light theme">Theme</button>
+        <button class="ghost" id="btn-help" title="Keyboard shortcuts">?</button>
+      </div>
+    </header>
+
+    <main>
+      <section id="screen-start" class="screen">
+        <div class="start-card">
+          <h1>Find out where the space went.</h1>
+          <p class="muted">
+            Diskravel scans a folder, shows a proportional size map and never
+            deletes anything without an explicit confirmation.
+          </p>
+          <div class="path-row">
+            <input id="path-input" type="text" placeholder="/Users/you/Projects" spellcheck="false" />
+            <button class="primary" id="btn-scan">Scan</button>
+          </div>
+          <div class="start-columns">
+            <div>
+              <h2>Quick targets</h2>
+              <div id="quick-paths" class="chips"></div>
+            </div>
+            <div>
+              <h2>Recent scans</h2>
+              <div id="recent-list" class="recent-list"></div>
+            </div>
+          </div>
+          <details class="options">
+            <summary>Scan options</summary>
+            <label><input type="checkbox" id="opt-follow" /> Follow symlinks</label>
+            <label><input type="checkbox" id="opt-cross" /> Cross filesystems</label>
+            <label><input type="checkbox" id="opt-hidden" checked /> Include hidden files</label>
+            <label>Max depth <input type="number" id="opt-depth" min="0" placeholder="∞" /></label>
+            <label>Workers <input type="number" id="opt-workers" min="0" placeholder="auto" /></label>
+          </details>
+        </div>
+      </section>
+
+      <section id="screen-scan" class="screen hidden">
+        <div class="scan-card">
+          <div class="scan-head">
+            <span class="spinner"></span>
+            <div>
+              <h2 id="scan-title">Scanning…</h2>
+              <p class="muted" id="scan-path">Preparing the scan</p>
+            </div>
+            <button class="danger ghost" id="btn-cancel">Cancel</button>
+          </div>
+          <div class="progress"><div class="progress-bar" id="progress-bar"></div></div>
+          <div class="scan-stats">
+            <span><strong id="scan-files">0</strong> files</span>
+            <span><strong id="scan-bytes">0 B</strong></span>
+            <span><strong id="scan-speed">0</strong> files/s</span>
+            <span><strong id="scan-errors">0</strong> issues</span>
+          </div>
+          <p class="scan-current" id="scan-current"></p>
+        </div>
+      </section>
+
+      <section id="screen-browser" class="screen browser hidden">
+        <aside id="sidebar" class="panel">
+          <div class="search-box">
+            <input id="search-input" type="search" placeholder="Filter by name…  (/)" spellcheck="false" />
+            <label class="tiny"><input type="checkbox" id="search-case" /> Aa</label>
+            <label class="tiny"><input type="checkbox" id="search-global" /> whole tree</label>
+          </div>
+          <details class="filters" id="filters">
+            <summary>Filters</summary>
+            <label>Kind
+              <select id="filter-kind">
+                <option value="all">All</option>
+                <option value="directory">Directories</option>
+                <option value="file">Files</option>
+                <option value="symlink">Symlinks</option>
+              </select>
+            </label>
+            <label>Min size
+              <select id="filter-size">
+                <option value="0">Any</option>
+                <option value="1048576">1 MiB</option>
+                <option value="10485760">10 MiB</option>
+                <option value="104857600">100 MiB</option>
+                <option value="1073741824">1 GiB</option>
+              </select>
+            </label>
+            <label>Extension <input id="filter-ext" type="text" placeholder="log, iso…" /></label>
+            <label>Hidden
+              <select id="filter-hidden">
+                <option value="all">All</option>
+                <option value="hide">Hide hidden</option>
+                <option value="only">Only hidden</option>
+              </select>
+            </label>
+            <label>Symlinks
+              <select id="filter-symlink">
+                <option value="all">All</option>
+                <option value="hide">Hide links</option>
+                <option value="only">Only links</option>
+              </select>
+            </label>
+            <button class="ghost small" id="btn-filter-reset">Reset filters</button>
+          </details>
+          <div class="list-head">
+            <span id="list-title">Contents</span>
+            <span id="list-count" class="muted"></span>
+          </div>
+          <div id="file-list" class="file-list" tabindex="0" role="listbox"></div>
+          <div class="mark-bar" id="mark-bar">
+            <span><strong id="mark-count">0</strong> marked · <span id="mark-size">0 B</span></span>
+            <button class="ghost small" id="btn-clear-marks">Clear</button>
+          </div>
+        </aside>
+
+        <div id="center" class="panel center">
+          <div class="center-head">
+            <button class="ghost small" id="btn-up" title="Parent directory (Backspace)">↑ Up</button>
+            <span id="center-title" class="center-title"></span>
+            <div class="sort-controls">
+              <label>Sort
+                <select id="sort-key">
+                  <option value="size">Size</option>
+                  <option value="name">Name</option>
+                  <option value="modified">Modified</option>
+                  <option value="files">Files</option>
+                  <option value="depth">Depth</option>
+                </select>
+              </label>
+              <button class="ghost small" id="btn-order" title="Toggle sort direction">↓</button>
+              <button class="ghost small" id="btn-zoom-reset" title="Reset zoom (0)">Fit</button>
+            </div>
+          </div>
+          <div class="canvas-wrap" id="canvas-wrap">
+            <canvas id="treemap"></canvas>
+            <div id="tooltip" class="tooltip hidden"></div>
+            <div id="empty-map" class="empty-map hidden">Nothing to draw for the current filters.</div>
+          </div>
+        </div>
+
+        <aside id="details" class="panel details">
+          <div class="details-head">
+            <h2 id="detail-name">Select an entry</h2>
+            <span id="detail-kind" class="badge"></span>
+          </div>
+          <p class="path-line" id="detail-path"></p>
+          <dl id="detail-meta" class="meta"></dl>
+          <div class="risk-box hidden" id="detail-issues"></div>
+          <div class="actions">
+            <button class="primary" id="btn-trash" title="Move to trash (d)">Move to trash</button>
+            <button class="danger" id="btn-permanent" title="Delete permanently (D)">Delete permanently</button>
+            <button class="ghost small" id="btn-open" title="Open directory (Enter)">Open</button>
+            <button class="ghost small" id="btn-mark" title="Mark (Space)">Mark</button>
+          </div>
+          <hr />
+          <h3>Export report</h3>
+          <div class="export-row">
+            <button class="ghost small" data-export="json">JSON</button>
+            <button class="ghost small" data-export="csv">CSV</button>
+            <button class="ghost small" data-export="markdown">Markdown</button>
+            <button class="ghost small" data-export="html">HTML</button>
+          </div>
+          <p class="muted tiny" id="totals-line"></p>
+        </aside>
+      </section>
+    </main>
+
+    <div id="delete-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h2 id="delete-title">Confirm deletion</h2>
+          <button class="ghost" id="btn-delete-close">×</button>
+        </div>
+        <div id="delete-body"></div>
+        <div id="delete-results" class="delete-results hidden"></div>
+        <div class="modal-actions">
+          <button class="ghost" id="btn-delete-cancel">Cancel</button>
+          <button class="ghost" id="btn-dry-run">Dry run</button>
+          <button class="danger" id="btn-delete-confirm">Confirm</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="help-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-card narrow">
+        <div class="modal-head">
+          <h2>Keyboard</h2>
+          <button class="ghost" id="btn-help-close">×</button>
+        </div>
+        <table class="keys">
+          <tr><td>j / ↓, k / ↑</td><td>move selection</td></tr>
+          <tr><td>Enter / → / l</td><td>open directory</td></tr>
+          <tr><td>Backspace / ← / h</td><td>parent directory</td></tr>
+          <tr><td>s / S</td><td>cycle sort key / flip direction</td></tr>
+          <tr><td>Space</td><td>mark or unmark</td></tr>
+          <tr><td>/</td><td>focus search</td></tr>
+          <tr><td>d / D</td><td>trash / permanent delete</td></tr>
+          <tr><td>e</td><td>export JSON</td></tr>
+          <tr><td>t</td><td>toggle theme</td></tr>
+          <tr><td>0</td><td>reset treemap zoom</td></tr>
+          <tr><td>Esc</td><td>close dialog / clear search</td></tr>
+        </table>
+      </div>
+    </div>
+
+    <div id="toast" class="toast hidden"></div>
+    <script src="main.js"></script>
+  </body>
+</html>

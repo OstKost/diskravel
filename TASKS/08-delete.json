@@ -1,7 +1,7 @@
 {
   "title": "F-08: Безопасное удаление в корзину",
   "priority": "P0",
-  "status": "todo",
+  "status": "done",
   "description": "Удаление объектов в корзину ОС с явным подтверждением. Поддержка разных механизмов корзины для Windows, macOS и Linux.",
   "tasks": [
     "Platform-specific trash implementation",
@@ -15,7 +15,12 @@
     "Запись в журнал каждой операции",
     "Возможность восстановить из корзины (через OS API)"
   ],
-  "links_to_files": ["skills/delete-safety.md"],
+  "links_to_files": [
+    "crates/diskravel-delete/src/lib.rs",
+    "apps/gui/dist/main.js",
+    "apps/tui/src/main.rs",
+    "apps/cli/src/main.rs"
+  ],
   "estimated_hours": 24,
   "created_at": "2026-12-02"
 }

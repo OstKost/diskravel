@@ -1,0 +1,26 @@
+[package]
+name = "diskravel-tui"
+description = "Terminal interface for Diskravel"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "diskravel-tui"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+diskravel-core.workspace = true
+diskravel-delete.workspace = true
+diskravel-report.workspace = true
+diskravel-scanner.workspace = true
+ratatui.workspace = true
+tokio.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"

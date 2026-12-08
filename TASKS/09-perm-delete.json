@@ -1,7 +1,7 @@
 {
   "title": "F-09: Безвозвратное удаление",
   "priority": "P1",
-  "status": "todo",
+  "status": "done",
   "description": "Безвозвратное удаление с отдельным подтверждением и предупреждением. Требование ввести фразу подтверждения для больших объёмов.",
   "tasks": [
     "Dry-run режим (--dry-run)",
@@ -15,7 +15,13 @@
     "Логирование всех операций безвозвратного удаления",
     "GUI и TUI: отдельные hotkeys"
   ],
-  "links_to_files": ["skills/delete-safety.md"],
+  "links_to_files": [
+    "crates/diskravel-delete/src/lib.rs",
+    "crates/diskravel-delete/README.md",
+    "apps/gui/dist/main.js",
+    "apps/tui/src/main.rs",
+    "apps/cli/src/main.rs"
+  ],
   "estimated_hours": 12,
   "created_at": "2026-12-02"
 }

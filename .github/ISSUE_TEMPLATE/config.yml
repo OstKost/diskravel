@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security report
+    url: https://github.com/OstKost/diskravel/security/advisories/new
+    about: Сообщить об уязвимости приватно.
+  - name: Документация и роадмап
+    url: https://github.com/OstKost/diskravel/blob/main/.docs/PRD.md
+    about: Продуктовые требования и план развития проекта.

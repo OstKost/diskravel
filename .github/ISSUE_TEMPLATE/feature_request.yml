@@ -1,0 +1,52 @@
+name: Feature request
+description: Предложить новую возможность или улучшение
+title: "[feature] "
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Опишите сценарий использования, а не только решение. Это помогает
+        выбрать правильный дизайн.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Какую проблему решает
+      description: Что сейчас неудобно или невозможно?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Предлагаемое решение
+      description: Как это могло бы выглядеть в CLI, TUI или GUI?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Альтернативы
+      description: Какие ещё подходы рассматривались?
+  - type: dropdown
+    id: area
+    attributes:
+      label: Область
+      options:
+        - Scanner
+        - CLI
+        - TUI
+        - GUI
+        - Reports
+        - Safe deletion
+        - Performance
+        - Docs / CI
+        - Другое
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Проверки
+      options:
+        - label: Я проверил, что такая идея ещё не предложена
+          required: true

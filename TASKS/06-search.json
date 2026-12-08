@@ -1,7 +1,7 @@
 {
   "title": "F-06: Поиск по имени файла или папки",
   "priority": "P0",
-  "status": "todo",
+  "status": "done",
   "description": "Живой поиск файлов и каталогов по имени. Case-sensitive/off option. Поддержка регулярных выражений (опционально).",
   "tasks": [
     "Full-text search index (индексирование или on-demand)",
@@ -14,7 +14,11 @@
     "Case-sensitive toggle работает",
     "Регулярные выражения опционально"
   ],
-  "links_to_files": ["crates/diskravel-core/src/search.rs"],
+  "links_to_files": [
+    "crates/diskravel-core/src/search.rs",
+    "apps/gui/dist/main.js",
+    "apps/tui/src/app.rs"
+  ],
   "estimated_hours": 12,
   "created_at": "2026-12-02"
 }

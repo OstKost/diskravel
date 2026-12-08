@@ -48,22 +48,27 @@
 - `skills/` — UI компоненты (treemap, nav, filters)
 
 ### Код:
-- `crates/` — Rust библиотеки (scanner, fs, rules, delete)
-- `apps/` — GUI/TUI/CLI приложения
+- `crates/` — Rust библиотеки (`core`, `fs`, `scanner`, `report`, `delete`)
+- `apps/` — CLI (`diskravel`), TUI (`diskravel-tui`) и GUI (`diskravel-gui`)
 
 ---
 
 ## 📊 Текущая фаза
 
-**Etap 0 → Etap 1:** Core Scanner (2–3 недели)
+**Etap 3–4 завершены:** Desktop GUI + безопасное удаление
 
-### План Core Scanner:
-1. Параллельный обход каталогов (tokio)
-2. Подсчёт размеров, count, depth
-3. Обработка permissions, symlink, hard links
-4. Отмена сканирования + прогресс бар
+### Что готово:
+1. Параллельный обход каталогов (tokio), размеры, count, depth
+2. Обработка permissions, symlink, hard links; отмена и прогресс
+3. CLI `scan`, `top`, `export`, `delete` с прогрессом и Ctrl+C
+4. TUI на Ratatui: дерево, treemap, метаданные, поиск, сортировка, удаление
+5. GUI на Tauri + Canvas: treemap с зумом, breadcrumbs, поиск, фильтры, темы
+6. Отчёты JSON/CSV/Markdown/HTML с ASCII-treemap
+7. Gates: blocklist, dry-run, trash по умолчанию, фраза >10 GiB, JSONL-журнал
+8. CI на Ubuntu/macOS/Windows, релизные артефакты по тегам
 
-**Результат:** `diskravel scan <path> --format json\|csv`
+**Результат:** `diskravel scan <path>`, `diskravel delete <path>`,
+`diskravel-tui <path>`, `cargo run -p diskravel-gui`
 
 ---
 

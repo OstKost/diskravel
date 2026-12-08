@@ -1,0 +1,31 @@
+[package]
+name = "diskravel-gui"
+description = "Desktop GUI for Diskravel (Tauri)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "diskravel-gui"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+diskravel-core.workspace = true
+diskravel-delete.workspace = true
+diskravel-report.workspace = true
+diskravel-scanner.workspace = true
+dirs.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = [] }
+tokio.workspace = true
+tokio-util.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"

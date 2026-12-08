@@ -1,7 +1,7 @@
 {
   "title": "F-03: Treemap-визуализация занятого пространства",
   "priority": "P0",
-  "status": "todo",
+  "status": "done",
   "description": "Реализовать treemap визуализацию с использованием Canvas API. Узлы прямоугольники площадью пропорциональна размеру. Поддержка зума и pan.",
   "tasks": [
     "Подобрать или написать алгоритм squarified layout",
@@ -16,6 +16,8 @@
     "Работает в GUI и TUI (ASCII fallback)"
   ],
   "links_to_files": [
+    "apps/gui/dist/main.js",
+    "apps/gui/README.md",
     "skills/treemap.tsx",
     "skills/visual-model.md"
   ],

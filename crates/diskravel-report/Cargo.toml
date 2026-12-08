@@ -1,0 +1,21 @@
+[package]
+name = "diskravel-report"
+description = "Report model and JSON/CSV/Markdown/HTML exporters for Diskravel"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+diskravel-core.workspace = true
+csv.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"

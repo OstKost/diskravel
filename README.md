@@ -1,0 +1,345 @@
+# Diskravel
+
+> **See the structure behind your storage.**
+
+[![CI](https://github.com/OstKost/diskravel/actions/workflows/ci.yml/badge.svg)](https://github.com/OstKost/diskravel/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#лицензия)
+[![Rust](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org/)
+[![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)](#платформы)
+
+**Diskravel** — кроссплатформенный анализатор занятого дискового пространства
+на Rust. Он показывает, чем на самом деле занят диск: от общего объёма до
+конкретного кэша, лога или забытого артефакта сборки.
+
+Это не «клинер» и не антивирус. Diskravel — инструмент осознанной диагностики:
+
+> **Анализ всегда безопасен. Удаление всегда явно подтверждается.**
+
+## Содержание
+
+- [Возможности](#возможности)
+- [Быстрый старт](#быстрый-старт)
+- [Использование](#использование)
+- [Как это работает](#как-это-работает)
+- [Архитектура](#архитектура)
+- [Разработка](#разработка)
+- [Статус и роадмап](#статус-и-роадмап)
+- [Безопасность](#безопасность)
+- [Документация](#документация)
+- [Лицензия](#лицензия)
+
+## Возможности
+
+### Уже работает
+
+| Модуль | Что умеет |
+|---|---|
+| **Параллельный сканер** | Обход ФС с настраиваемым числом воркеров, отмена с сохранением частичных результатов, живой прогресс (файлы, путь, скорость, ETA) |
+| **Корректный подсчёт** | Размер на диске и логический размер, число файлов и каталогов, глубина, дедупликация жёстких ссылок |
+| **Безопасный обход** | Symlink/reparse point loops, недоступные каталоги, битые ссылки и исчезающие файлы не роняют скан |
+| **CLI** | `scan`, `top`, `export`, `delete`; человекочитаемый вывод и машинные форматы |
+| **TUI** | Навигация по дереву, сортировка, поиск, отметки, Unicode/ASCII treemap, отмена сканирования, удаление с подтверждением |
+| **Desktop GUI** | Tauri + Canvas: treemap с зумом и pan, breadcrumbs, поиск, фильтры, темы, экспорт |
+| **Отчёты** | JSON, CSV, Markdown и HTML (с встроенной character-cell treemap) |
+| **Безопасное удаление** | Корзина ОС по умолчанию, permanent delete, dry-run, блок-лист системных путей, фраза для >10 GiB, JSONL-журнал |
+| **Кроссплатформенность** | Windows, macOS и Linux; учёт особенностей путей, прав и reparse points |
+
+### В разработке
+
+- Профили очистки для разработчиков: `node_modules`, `target`, `.gradle`,
+  `.m2`, `__pycache__` и другие.
+- Снапшоты и сравнение состояния диска.
+- Быстрый режим NTFS MFT, дубликаты по хешу, HTML-дашборды.
+
+Текущая версия — **alpha (0.1.0)**. Сканер, CLI, TUI, GUI и безопасное
+удаление уже работают; анализ и preview не изменяют файловую систему.
+
+## Быстрый старт
+
+### Требования
+
+- Rust **1.85+** (edition 2021).
+- Windows 10/11, macOS 12+ или Linux.
+- Терминал с UTF-8 для Unicode-интерфейса TUI.
+- Для GUI на Linux — WebKitGTK: `libwebkit2gtk-4.1-dev libappindicator3-dev
+  librsvg2-dev patchelf`.
+
+### Сборка из исходников
+
+```bash
+git clone git@github.com:OstKost/diskravel.git
+cd diskravel
+
+cargo build --release
+
+./target/release/diskravel --help
+./target/release/diskravel-tui --help
+
+# Desktop GUI (Tauri 2, webview)
+cargo run -p diskravel-gui
+```
+
+Готовые бинарники для трёх ОС публикуются в
+[Releases](https://github.com/OstKost/diskravel/releases) при push тега `v*`.
+
+### Первый запуск
+
+```bash
+# Сканировать каталог и показать 10 крупнейших файлов
+diskravel scan ~/Projects -n 10
+
+# Открыть интерактивный TUI
+diskravel-tui ~/Projects
+
+# Сохранить JSON-отчёт
+diskravel export ~/Projects -f json -o report.json
+```
+
+Пример вывода `diskravel scan`:
+
+```text
+$ diskravel scan ~/Projects -n 3
+
+Scanned in 0.842s
+Size: 14.2 GiB on disk (14.6 GiB apparent)
+Files: 412338  Dirs: 28714  Max depth: 14
+
+/home/you/Projects  14.2 GiB  (412338 files)
+     5.8 GiB    1093 f  target/
+     3.1 GiB    8814 f  node_modules/
+     1.4 GiB     221 f  .cache/
+
+Top 3 files:
+     1      2.4 GiB  /home/you/Projects/game/assets/pack.bin
+     2      1.1 GiB  /home/you/Projects/api/target/debug/app
+     3    980.2 MiB  /home/you/Projects/web/node_modules/.cache/tmp
+```
+
+## Использование
+
+### CLI
+
+```text
+diskravel scan   <PATH>... [OPTIONS]
+diskravel top    <PATH>... [OPTIONS]
+diskravel export <PATH>... [OPTIONS]
+diskravel delete <PATH>... [OPTIONS]
+```
+
+Общие опции источников:
+
+| Опция | Назначение |
+|---|---|
+| `--follow` | Переходить по symlink и Windows reparse points |
+| `--cross-fs` | Заходить в монтирования на других файловых системах |
+| `--no-hidden` | Пропускать dotfiles и скрытые элементы Windows |
+| `--max-depth N` | Ограничить глубину обхода (корень — уровень 0) |
+| `--workers N` | Число одновременных чтений каталогов (0 — автоматически) |
+| `--total-bytes N` | Известный общий размер для расчёта ETA |
+| `--quiet` | Не печатать живой прогресс в stderr |
+
+Примеры:
+
+```bash
+# Только крупнейшие файлы, JSON в stdout
+diskravel top ~/Downloads -n 50 --json
+
+# Быстрый отчёт по нескольким путям
+diskravel export /var/log ~/Projects -f markdown -o disk-report.md
+
+# Формат определяется по расширению файла
+diskravel export ~/Projects -o report.html
+
+# Проверить, что будет записано, ничего не создавая
+diskravel export ~/Projects -f json -o report.json --dry-run
+
+# Показать план удаления, ничего не трогая
+diskravel delete ~/Downloads/old.iso --dry-run
+
+# В корзину после подтверждения
+diskravel delete ~/Downloads/old.iso
+
+# Безвозвратно (для >10 GiB нужна фраза --confirm)
+diskravel delete ~/Downloads/old.iso --permanent --yes
+```
+
+Форматы отчётов: `json` (полное дерево), `csv` (плоский список для таблиц),
+`markdown` и `html` (сводка + top-N + treemap). `--format` можно не указывать,
+если есть `--output` с известным расширением.
+
+### TUI
+
+```bash
+diskravel-tui ~/Projects
+diskravel-tui / --no-hidden --max-depth 4
+```
+
+Горячие клавиши:
+
+| Клавиша | Действие |
+|---|---|
+| `j` / `k`, `↓` / `↑` | Перемещение по списку |
+| `g` / `G`, `Home` / `End` | В начало / в конец |
+| `Enter`, `l`, `→` | Войти в каталог |
+| `Backspace`, `h`, `←` | Вернуться к родителю |
+| `s` | Сменить сортировку (размер → имя → дата → файлы → глубина) |
+| `/` | Поиск по имени |
+| `Space` | Пометить элемент |
+| `d` | Удалить отмеченное (или выбранное) в корзину |
+| `D` | Безвозвратное удаление с дополнительным подтверждением |
+| `Esc` | Сбросить фильтр / отменить скан / закрыть диалог |
+| `?` | Справка |
+| `q` | Выход |
+
+Для CI, SSH и логов есть неинтерактивный режим:
+
+```bash
+diskravel-tui ~/Projects --plain --top 20
+```
+
+Если stdout не является терминалом, TUI автоматически переключается на
+`--plain`. Флаг `--ascii` заменяет Unicode-псевдографику на ASCII.
+
+## Как это работает
+
+- **Параллельность.** Каталоги читаются через `spawn_blocking`; одновременно
+  выполняется ограниченное число обходов. Узкое место — метаданные ФС, а не
+  накладные расходы рантайма.
+- **Жёсткие ссылки.** В `size` каждый inode учитывается один раз; в
+  `apparent_size` — столько раз, сколько ссылок видит пользователь.
+- **Symlink и reparse points.** По умолчанию не разыменовываются и имеют
+  размер `0`. С `--follow` циклы отслеживаются и помечаются как
+  `LoopDetected`.
+- **Ошибки не фатальны.** `EACCES`, битые ссылки и исчезнувшие файлы
+  прикрепляются к затронутой записи и учитываются в статистике; скан
+  продолжается.
+- **Отмена.** Проверяется на каждой записи каталога и возвращает частичный
+  индекс в пределах одной записи после запроса.
+- **Прогресс.** Публикуется каждые 50–100 мс через `watch`-канал; ETA и доля
+  доступны, если известен общий размер.
+- **Приватность.** Нет телеметрии, сетевых запросов и загрузки путей на
+  сервер. Всё считается локально.
+
+## Архитектура
+
+```text
+┌─────────────────────────────────────────────────────────────┐
+│                       apps / frontends                      │
+│   diskravel (CLI)   diskravel-tui   diskravel-gui (Tauri)   │
+└──────────────────────────────┬──────────────────────────────┘
+                               │
+┌──────────────────────────────▼──────────────────────────────┐
+│                       crates / core                         │
+│  diskravel-core     arena-backed index, sort and search     │
+│  diskravel-scanner  parallel, cancellable traversal         │
+│  diskravel-fs       OS adapters (paths, xattrs, reparse)    │
+│  diskravel-report   JSON, CSV, Markdown, HTML, treemap      │
+│  diskravel-delete   gates, trash, permanent delete, journal │
+└─────────────────────────────────────────────────────────────┘
+```
+
+```text
+crates/
+  diskravel-core       индекс в арене: размеры, счётчики, глубина, issues
+  diskravel-fs         платформенные адаптеры файловой системы
+  diskravel-scanner    параллельный обход, отмена, прогресс
+  diskravel-report     модель отчёта и экспортёры
+  diskravel-delete     безопасное удаление, gates и журнал
+apps/
+  cli                  бинарник `diskravel`
+  tui                  бинарник `diskravel-tui`
+  gui                  бинарник `diskravel-gui` (Tauri + Canvas)
+```
+
+## Разработка
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo doc --workspace --no-deps
+```
+
+- CI прогоняет эти проверки на Ubuntu, macOS и Windows.
+- В репозитории **107 тестов**: 104 unit- и integration-теста плюс 3
+  doc-теста.
+- Демо сканера и отмены:
+
+```bash
+cargo run -p diskravel-scanner --example scan -- ~/Projects
+cargo run -p diskravel-scanner --example cancel -- ~/Projects --delay-ms 100
+```
+
+Перед PR прочитайте [CONTRIBUTING.md](CONTRIBUTING.md). Правила для
+контрибьюторов, агентов и процесс разработки также описаны в
+[`.agents/`](.agents/) и [`skills/`](skills/).
+
+## Статус и роадмап
+
+| Этап | Содержание | Статус |
+|---|---|---|
+| 0 | Workspace, CI, базовые документы | ✅ |
+| 1 | Параллельный сканер, индекс, отмена, прогресс | ✅ |
+| 2 | CLI, TUI, JSON/CSV/Markdown/HTML-отчёты | ✅ |
+| 3 | Desktop GUI (Tauri): treemap, навигация, поиск, фильтры, темы | ✅ |
+| 4 | Безопасное удаление: корзина, gates, журнал | ✅ |
+| 5 | Developer cleanup, снапшоты и diff | ⏳ |
+| 6 | Release 1.0: подписанные сборки, автообновления | ⏳ |
+
+Подробный план продукта — в [`.docs/PRD.md`](.docs/PRD.md), текущий канбан —
+в [`TASKS/KANBAN.md`](TASKS/KANBAN.md).
+
+## Безопасность
+
+Удаление реализовано по принципу **показать, объяснить, подтвердить,
+выполнить**:
+
+- по умолчанию используется корзина ОС; permanent delete — отдельный режим;
+- каждый план показывает полный путь, размер, число файлов и категорию риска;
+- системные каталоги (`/`, `/usr`, `/etc`, `/System`, `C:\Windows`,
+  `C:\Program Files`, …) блокируются, как и домашний каталог целиком;
+- удаление >10 GiB в permanent-режиме требует ввести фразу
+  `delete permanently`;
+- symlink не разыменовываются — удаляется только ссылка;
+- каждая операция пишется в JSONL-журнал (`delete-journal.jsonl` в каталоге
+  данных приложения);
+- `--dry-run` / `x` в TUI / «Dry run» в GUI ничего не меняют.
+
+Если вы нашли проблему безопасности (обход путей, обработка symlink,
+инъекции в отчётах и т. п.), пожалуйста, не создавайте публичный issue —
+используйте [private security advisory](https://github.com/OstKost/diskravel/security/advisories/new).
+Подробнее: [SECURITY.md](SECURITY.md).
+
+## Документация
+
+| Документ | Содержание |
+|---|---|
+| [`.docs/PRD.md`](.docs/PRD.md) | Product Requirements Document |
+| [`.agents/overview.md`](.agents/overview.md) | Обзор продукта |
+| [`.agents/architecture.md`](.agents/architecture.md) | Архитектура и агенты |
+| [`.agents/safety/gates.md`](.agents/safety/gates.md) | Правила безопасного удаления |
+| [`crates/diskravel-scanner/README.md`](crates/diskravel-scanner/README.md) | Детали сканера и его семантика |
+| [`crates/diskravel-report/README.md`](crates/diskravel-report/README.md) | Форматы отчётов и treemap |
+| [`crates/diskravel-delete/README.md`](crates/diskravel-delete/README.md) | Gates, trash/permanent delete и журнал |
+| [`apps/cli/README.md`](apps/cli/README.md) | Справочник по CLI |
+| [`apps/tui/README.md`](apps/tui/README.md) | Интерфейс и горячие клавиши TUI |
+| [`apps/gui/README.md`](apps/gui/README.md) | Desktop GUI: экраны, Canvas-treemap, команды |
+| [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) | Правила поведения в сообществе |
+| [`TASKS/KANBAN.md`](TASKS/KANBAN.md) | Задачи и прогресс MVP |
+
+## Платформы
+
+| Платформа | Статус |
+|---|---|
+| Linux (x86_64, aarch64) | ✅ |
+| macOS 12+ (Intel, Apple Silicon) | ✅ |
+| Windows 10/11 | ✅ |
+
+## Лицензия
+
+Проект распространяется по двойной лицензии
+**[MIT](LICENSE-MIT) OR [Apache-2.0](LICENSE-APACHE)**. Вы можете использовать
+его на условиях любой из них.
+
+Если вы используете Diskravel в продукте или хотите поддержать проект,
+поставьте ⭐ репозиторию — это помогает проекту найти новых пользователей.

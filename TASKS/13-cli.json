@@ -1,7 +1,7 @@
 {
   "title": "F-13: CLI команды",
   "priority": "P0",
-  "status": "todo",
+  "status": "done",
   "description": "Реализовать CLI с subcommands: `diskravel scan <path>`, `diskravel top <path>`, `diskravel export <output>`. Поддержка форматов JSON, CSV. Опции через clap.",
   "tasks": [
     "clap app structure",
@@ -16,7 +16,11 @@
     "Dry-run флаг для preview",
     "Clap help понятный"
   ],
-  "links_to_files": ["apps/cli/src/main.rs"],
+  "links_to_files": [
+    "apps/cli/src/main.rs",
+    "apps/cli/README.md",
+    "apps/cli/tests/cli.rs"
+  ],
   "estimated_hours": 16,
   "created_at": "2026-12-02"
 }

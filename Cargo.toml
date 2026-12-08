@@ -4,6 +4,11 @@ members = [
     "crates/diskravel-core",
     "crates/diskravel-fs",
     "crates/diskravel-scanner",
+    "crates/diskravel-report",
+    "crates/diskravel-delete",
+    "apps/cli",
+    "apps/tui",
+    "apps/gui",
 ]
 
 [workspace.package]
@@ -12,15 +17,32 @@ edition = "2021"
 rust-version = "1.85"
 license = "MIT OR Apache-2.0"
 authors = ["Diskravel contributors"]
-repository = "https://github.com/diskravel/diskravel"
+repository = "https://github.com/OstKost/diskravel"
 
 [workspace.dependencies]
 diskravel-core = { path = "crates/diskravel-core" }
 diskravel-fs = { path = "crates/diskravel-fs" }
 diskravel-scanner = { path = "crates/diskravel-scanner" }
-tokio = { version = "1.54", features = ["rt", "rt-multi-thread", "sync", "time", "macros"] }
+diskravel-report = { path = "crates/diskravel-report" }
+diskravel-delete = { path = "crates/diskravel-delete" }
+tokio = { version = "1.54", features = [
+    "rt",
+    "rt-multi-thread",
+    "sync",
+    "time",
+    "macros",
+    "signal",
+] }
 tokio-util = "0.7.20"
 tempfile = "3.27"
+anyhow = "1"
+clap = { version = "4.6", features = ["derive"] }
+csv = "1"
+ratatui = "0.29"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+trash = "5"
+dirs = "6"
 
 [profile.release]
 lto = "thin"
