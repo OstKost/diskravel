@@ -177,11 +177,30 @@ mod tests {
     fn hidden_detection_matches_platform() {
         let temp = tempfile::tempdir().unwrap();
         let visible = temp.path().join("visible");
-        let hidden = temp.path().join(".hidden");
         fs::write(&visible, b"x").unwrap();
-        fs::write(&hidden, b"x").unwrap();
         assert!(!inspect(&visible, false).unwrap().is_hidden);
-        assert!(inspect(&hidden, false).unwrap().is_hidden);
+
+        #[cfg(unix)]
+        {
+            // Unix: a leading dot marks a file as hidden.
+            let hidden = temp.path().join(".hidden");
+            fs::write(&hidden, b"x").unwrap();
+            assert!(inspect(&hidden, false).unwrap().is_hidden);
+        }
+
+        #[cfg(windows)]
+        {
+            // Windows: the FILE_ATTRIBUTE_HIDDEN attribute marks a file.
+            let hidden = temp.path().join("hidden");
+            fs::write(&hidden, b"x").unwrap();
+            let status = std::process::Command::new("attrib")
+                .arg("+h")
+                .arg(&hidden)
+                .status()
+                .unwrap();
+            assert!(status.success(), "attrib +h failed");
+            assert!(inspect(&hidden, false).unwrap().is_hidden);
+        }
     }
 
     #[cfg(unix)]
