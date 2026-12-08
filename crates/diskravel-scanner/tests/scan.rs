@@ -13,6 +13,23 @@ fn write_file(path: &Path, bytes: &[u8]) {
     fs::write(path, bytes).unwrap();
 }
 
+/// On Unix a leading dot is enough; Windows needs the hidden attribute.
+fn mark_hidden(path: &Path) {
+    #[cfg(windows)]
+    {
+        let status = std::process::Command::new("attrib")
+            .arg("+h")
+            .arg(path)
+            .status()
+            .unwrap();
+        assert!(status.success(), "attrib +h failed for {}", path.display());
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+    }
+}
+
 fn find_entry<'a>(index: &'a Index, path: &Path) -> Option<(EntryId, &'a Entry)> {
     index.iter().find(|(id, _)| {
         index
@@ -268,6 +285,9 @@ async fn hidden_entries_can_be_excluded() {
     write_file(&temp.path().join("visible.bin"), &[0u8; 10]);
     write_file(&temp.path().join(".secret.bin"), &[0u8; 50]);
     write_file(&temp.path().join(".cache/data.bin"), &[0u8; 100]);
+    mark_hidden(&temp.path().join(".secret.bin"));
+    mark_hidden(&temp.path().join(".cache"));
+    mark_hidden(&temp.path().join(".cache/data.bin"));
 
     let all = scan_path(temp.path(), ScanOptions::default()).await;
     assert_eq!(all.index.total_size(), 160);
