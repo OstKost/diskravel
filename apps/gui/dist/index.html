@@ -15,9 +15,15 @@
       <nav id="breadcrumb" class="breadcrumb" aria-label="Breadcrumb" data-i18n-aria-label="app.breadcrumb_label"></nav>
       <div class="toolbar">
         <button class="ghost" id="btn-rescan" title="Scan the current root again" data-i18n="app.rescan" data-i18n-title="app.rescan_title">Rescan</button>
-        <button class="ghost" id="btn-lang" title="Switch language (RU / EN)" data-i18n-title="app.language_title">RU</button>
-        <button class="ghost" id="btn-theme" title="Toggle dark / light theme" data-i18n="app.theme" data-i18n-title="app.theme_title">Theme</button>
-        <button class="ghost" id="btn-help" title="Keyboard shortcuts" data-i18n="app.help" data-i18n-title="app.help_title">?</button>
+        <div class="segmented" id="theme-switch" role="group" aria-label="Theme" data-i18n-aria-label="app.theme_title">
+          <button type="button" class="glow-violet" data-theme-choice="dark" aria-pressed="true" data-i18n="app.dark">Dark</button>
+          <button type="button" class="glow-amber" data-theme-choice="light" aria-pressed="false" data-i18n="app.light">Light</button>
+        </div>
+        <div class="segmented" id="lang-switch" role="group" aria-label="Language" data-i18n-aria-label="app.language_title">
+          <button type="button" class="glow-cyan" data-lang-choice="ru" aria-pressed="false">RU</button>
+          <button type="button" class="glow-mint" data-lang-choice="en" aria-pressed="true">EN</button>
+        </div>
+        <button class="ghost icon-btn" id="btn-help" title="Keyboard shortcuts" data-i18n="app.help" data-i18n-title="app.help_title" aria-label="Keyboard shortcuts">?</button>
       </div>
     </header>
 
@@ -62,7 +68,7 @@
               <h2 id="scan-title" data-i18n="scan.title">Scanning…</h2>
               <p class="muted" id="scan-path" data-i18n="scan.preparing">Preparing the scan</p>
             </div>
-            <button class="danger ghost" id="btn-cancel" data-i18n="scan.cancel">Cancel</button>
+            <button class="danger ghost icon-btn" id="btn-cancel" title="Cancel" aria-label="Cancel" data-i18n-title="scan.cancel" data-i18n-aria-label="scan.cancel">×</button>
           </div>
           <div class="progress"><div class="progress-bar" id="progress-bar"></div></div>
           <div class="scan-stats">
@@ -79,8 +85,10 @@
         <aside id="sidebar" class="panel">
           <div class="search-box">
             <input id="search-input" type="search" placeholder="Filter by name…  (/)" spellcheck="false" data-i18n-placeholder="search.placeholder" />
-            <label class="tiny"><input type="checkbox" id="search-case" /> <span data-i18n="search.case">Aa</span></label>
-            <label class="tiny"><input type="checkbox" id="search-global" /> <span data-i18n="search.global">whole tree</span></label>
+            <div class="search-toggles" role="group">
+              <label class="tiny"><input type="checkbox" id="search-case" /> <span data-i18n="search.case">Aa</span></label>
+              <label class="tiny"><input type="checkbox" id="search-global" /> <span data-i18n="search.global">whole tree</span></label>
+            </div>
           </div>
           <details class="filters" id="filters">
             <summary data-i18n="filters.title">Filters</summary>
@@ -118,9 +126,23 @@
             </label>
             <button class="ghost small" id="btn-filter-reset" data-i18n="filters.reset">Reset filters</button>
           </details>
+          <div class="folder-strip-head">
+            <span data-i18n="browser.folders">Folders</span>
+            <span id="folder-count" class="muted"></span>
+          </div>
+          <div id="folder-strip" class="folder-strip"></div>
           <div class="list-head">
-            <span id="list-title" data-i18n="browser.contents">Contents</span>
-            <span id="list-count" class="muted"></span>
+            <div class="list-head-main">
+              <span id="list-title" data-i18n="browser.contents">Contents</span>
+              <span class="list-badges">
+                <span id="list-count" class="pill-badge"></span>
+                <span id="list-marked" class="pill-badge marked hidden"></span>
+              </span>
+            </div>
+            <div class="segmented list-switch" id="list-switch" role="group" aria-label="List or grid" data-i18n-aria-label="browser.list_view_label">
+              <button type="button" class="glow-cyan" data-list-choice="list" aria-pressed="true" data-i18n="browser.list">List</button>
+              <button type="button" class="glow-amber" data-list-choice="grid" aria-pressed="false" data-i18n="browser.grid">Grid</button>
+            </div>
           </div>
           <div id="file-list" class="file-list" tabindex="0" role="listbox"></div>
           <div class="mark-bar" id="mark-bar">
@@ -133,6 +155,12 @@
           <div class="center-head">
             <button class="ghost small" id="btn-up" title="Parent directory (Backspace)" data-i18n="browser.up" data-i18n-title="browser.up_title">↑ Up</button>
             <span id="center-title" class="center-title"></span>
+            <div class="segmented view-switch" id="view-switch" role="group" aria-label="Chart view" data-i18n-aria-label="view.label">
+              <button type="button" class="glow-cyan" data-view-choice="mosaic" aria-pressed="true" data-i18n="view.mosaic">Mosaic</button>
+              <button type="button" class="glow-amber" data-view-choice="folders" aria-pressed="false" data-i18n="view.folders">Folders</button>
+              <button type="button" class="glow-mint" data-view-choice="radial" aria-pressed="false" data-i18n="view.radial">Radial</button>
+              <button type="button" class="glow-violet" data-view-choice="dots" aria-pressed="false" data-i18n="view.dots">Dots</button>
+            </div>
             <div class="sort-controls">
               <label><span data-i18n="browser.sort">Sort</span>
                 <select id="sort-key">
@@ -147,8 +175,9 @@
               <button class="ghost small" id="btn-zoom-reset" title="Reset zoom (0)" data-i18n="browser.fit" data-i18n-title="browser.fit_title">Fit</button>
             </div>
           </div>
-          <div class="canvas-wrap" id="canvas-wrap">
+          <div class="canvas-wrap" id="canvas-wrap" data-view="treemap">
             <canvas id="treemap"></canvas>
+            <div id="tile-board" class="tile-board hidden"></div>
             <div id="tooltip" class="tooltip hidden"></div>
             <div id="empty-map" class="empty-map hidden" data-i18n="browser.empty_map">Nothing to draw for the current filters.</div>
           </div>
@@ -211,6 +240,8 @@
           <tr><td>Space</td><td data-i18n="help.mark">mark or unmark</td></tr>
           <tr><td>/</td><td data-i18n="help.search">focus search</td></tr>
           <tr><td>d / D</td><td data-i18n="help.delete">trash / permanent delete</td></tr>
+          <tr><td>v / V</td><td data-i18n="help.view">cycle mosaic / folders / radial / dots</td></tr>
+          <tr><td>m</td><td data-i18n="help.list_view">switch list / grid</td></tr>
           <tr><td>e</td><td data-i18n="help.export">export JSON</td></tr>
           <tr><td>t</td><td data-i18n="help.theme">toggle theme</td></tr>
           <tr><td>0</td><td data-i18n="help.zoom">reset treemap zoom</td></tr>
@@ -220,6 +251,7 @@
     </div>
 
     <div id="toast" class="toast hidden"></div>
+    <script src="radial.js"></script>
     <script src="main.js"></script>
   </body>
 </html>

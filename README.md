@@ -42,19 +42,19 @@
 | **Безопасный обход** | Symlink/reparse point loops, недоступные каталоги, битые ссылки и исчезающие файлы не роняют скан |
 | **CLI** | `scan`, `top`, `export`, `delete`, `cleanup`, `snapshot`; человекочитаемый вывод и машинные форматы |
 | **TUI** | Навигация по дереву, сортировка, поиск, отметки, Unicode/ASCII treemap, отмена сканирования, удаление с подтверждением |
-| **Desktop GUI** | Tauri + Canvas: treemap с зумом и pan, breadcrumbs, поиск, фильтры, темы, локализация RU/EN, экспорт |
+| **Desktop GUI** | Tauri + Canvas: Mosaic (glass-treemap), Folders (мини-treemap в карточках), радиальный sunburst и dot-matrix, список/карточки папок, зум/pan, breadcrumbs, поиск, фильтры, темы, RU/EN, экспорт |
 | **Отчёты** | JSON, CSV, Markdown и HTML (с встроенной character-cell treemap) |
 | **Безопасное удаление** | Корзина ОС по умолчанию, permanent delete, dry-run, блок-лист системных путей, фраза для >10 GiB, JSONL-журнал |
 | **Developer cleanup** | Профили `developer`, `downloads`, `media`, `system-safe`: `node_modules`, `target`, `.next`, `.gradle`, `__pycache__`, кэши, архивы, крупные медиа |
 | **Снапшоты и diff** | JSON-снапшоты диска, сравнение до/после с добавленными, удалёнными, выросшими и уменьшившимися путями |
 | **Кроссплатформенность** | Windows, macOS и Linux; учёт особенностей путей, прав и reparse points |
-| **Релизы 1.0** | Архивы для трёх ОС с `SHA256SUMS`, опциональная подпись macOS/Windows, воспроизводимая сборка `--locked` |
+| **Релизы 1.1** | Архивы для трёх ОС с `SHA256SUMS`, опциональная подпись macOS/Windows, воспроизводимая сборка `--locked` |
 
 ### В разработке
 
 - Автообновление, быстрый режим NTFS MFT, дубликаты по хешу, HTML-дашборды.
 
-Текущая версия — **1.0.0**. Сканер, CLI, TUI, GUI, безопасное удаление,
+Текущая версия — **1.1.0**. Сканер, CLI, TUI, GUI, безопасное удаление,
 cleanup и снапшоты готовы к повседневному использованию; анализ и preview не
 изменяют файловую систему, а удаление всегда требует подтверждения.
 
@@ -63,8 +63,41 @@ cleanup и снапшоты готовы к повседневному испо�
 Карта занятого пространства и подтверждение удаления в GUI (данные — демо-дерево):
 
 <p align="center">
-  <img src="docs/images/gui-treemap.png" alt="Diskravel GUI: treemap, список объектов и карточка выбранного каталога" width="49%">
-  <img src="docs/images/gui-delete.png" alt="Diskravel GUI: подтверждение перемещения в корзину с размером и риском" width="49%">
+  <img src="docs/images/gui-treemap.png" alt="Diskravel GUI: режим Mosaic с glass-плитками, списком объектов и карточкой каталога" width="49%">
+  <img src="docs/images/gui-delete.png" alt="Diskravel GUI: подтверждение безвозвратного удаления с размером и риском" width="49%">
+</p>
+
+Тёмная glass-тема и светлая neumorphic-тема используют одни design tokens:
+
+<p align="center">
+  <img src="docs/images/gui-start.png" alt="Diskravel GUI: тёмная glass-тема стартового экрана" width="49%">
+  <img src="docs/images/gui-start-light.png" alt="Diskravel GUI: светлая neumorphic-тема стартового экрана" width="49%">
+</p>
+<p align="center">
+  <img src="docs/images/gui-treemap-light.png" alt="Diskravel GUI: режим Mosaic в светлой неоморфной теме" width="80%">
+</p>
+
+Четыре режима центральной сцены: **Mosaic**, **Folders**, **Radial** и **Dots**.
+Переключение (`v`) сохраняет каталог, выделение, отметки, поиск и фильтры:
+
+<p align="center">
+  <img src="docs/images/gui-folders.png" alt="Diskravel GUI: режим Folders — крупные карточки папок с мини-treemap внутри" width="49%">
+  <img src="docs/images/gui-folders-light.png" alt="Diskravel GUI: режим Folders в светлой neumorphic-теме" width="49%">
+</p>
+<p align="center">
+  <img src="docs/images/gui-radial.png" alt="Diskravel GUI: радиальный sunburst с кольцами-сеткой и подписями секторов" width="49%">
+  <img src="docs/images/gui-dots.png" alt="Diskravel GUI: точечная матрица занятого пространства со свечением" width="49%">
+</p>
+
+Список и карточная сетка папок с «язычком», hover-glow и glass-сайдбаром;
+режим (`List / Grid` или `m`) и выделение сохраняются:
+
+<p align="center">
+  <img src="docs/images/gui-grid.png" alt="Diskravel GUI: карточная сетка папок с язычками и pill-навигацией в сайдбаре" width="49%">
+  <img src="docs/images/gui-grid-light.png" alt="Diskravel GUI: карточная сетка папок в светлой neumorphic-теме" width="49%">
+</p>
+<p align="center">
+  <img src="docs/images/gui-radial-light.png" alt="Diskravel GUI: радиальный режим в светлой neumorphic-теме" width="80%">
 </p>
 
 TUI и CLI на том же движке:
@@ -76,7 +109,7 @@ TUI и CLI на том же движке:
   <img src="docs/images/cli.png" alt="Diskravel CLI: сводка сканирования и крупнейшие файлы" width="52%">
 </p>
 
-> Скриншоты сняты с release-сборки 1.0.0: GUI — на демонстрационном дереве,
+> Скриншоты сняты с release-сборки 1.1.0: GUI — на демонстрационном дереве,
 > TUI и CLI — на исходниках проекта.
 
 ## Быстрый старт

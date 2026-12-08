@@ -771,7 +771,7 @@ dependencies = [
 
 [[package]]
 name = "diskravel-cleanup"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "diskravel-core",
  "diskravel-delete",
@@ -782,7 +782,7 @@ dependencies = [
 
 [[package]]
 name = "diskravel-cli"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -798,11 +798,11 @@ dependencies = [
 
 [[package]]
 name = "diskravel-core"
-version = "1.0.0"
+version = "1.1.0"
 
 [[package]]
 name = "diskravel-delete"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "dirs 6.0.0",
  "serde",
@@ -813,7 +813,7 @@ dependencies = [
 
 [[package]]
 name = "diskravel-fs"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "diskravel-core",
  "tempfile",
@@ -823,7 +823,7 @@ dependencies = [
 
 [[package]]
 name = "diskravel-gui"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "dirs 6.0.0",
  "diskravel-core",
@@ -840,7 +840,7 @@ dependencies = [
 
 [[package]]
 name = "diskravel-report"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "csv",
  "diskravel-core",
@@ -851,7 +851,7 @@ dependencies = [
 
 [[package]]
 name = "diskravel-scanner"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "diskravel-core",
  "diskravel-fs",
@@ -862,7 +862,7 @@ dependencies = [
 
 [[package]]
 name = "diskravel-tui"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "clap",

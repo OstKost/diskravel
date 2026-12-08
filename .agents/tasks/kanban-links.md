@@ -9,7 +9,7 @@
 | Артефакт | Путь | Описание |
 |----------|------|----------|
 | **KANBAN board** | [`TASKS/KANBAN.md`](../../TASKS/KANBAN.md) | Статусы Todo/In Progress/Done/Backlog |
-| **JSON задачи** | [`TASKS/*.json`](../../TASKS/) | 21 задача MVP с деталями |
+| **JSON задачи** | [`TASKS/*.json`](../../TASKS/) | 25 задач MVP с деталями |
 | **Скрипт обновления** | `TASKS/scripts/regenerate-kban.sh` | Генерация KANBAN из JSON |
 
 ---
@@ -22,7 +22,7 @@
 
 ---
 
-## 📊 Все задачи MVP (21 шт)
+## 📊 Все задачи MVP (25 шт)
 
 | Категория | Задачи | Файлы |
 |-----------|--------|-------|
@@ -34,6 +34,7 @@
 | **Интерфейсы** | F-13, F-14 | 13-cli, 14-tui |
 | **Инфраструктура** | F-15, CI, docs, UI | 15-cross-platform, 16-ci, 17-monorepo, 18-docs, 19-ui-design |
 | **Etap 5** | cleanup, snapshots | 20-cleanup, 21-snapshots |
+| **Пост-1.0** | redesign, radial view, folder grid, release, security, perf | 25-gui-redesign, 26-radial-view, 27-folder-grid-view, 22-release-1.0, 23-security-review, 24-perf-stability |
 
 ---
 

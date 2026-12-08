@@ -22,8 +22,7 @@
 
 | ID | Задача | Описание | Приоритет | Оценка часов |
 |----|--------|----------|-----------|--------------|
-
-<!-- Todo items will be added here -->
+| 28 | notifications-redesign.json | GUI: редизайн уведомлений — стек toast-карточек (progress/success/error), ambient-glow, иконки, действия | P1 | 20ч |
 
 ---
 
@@ -62,6 +61,9 @@
 | 22 | release-1.0.json | Release 1.0: версия, подписанные сборки, SHA-256, landing page, бета | P0 | 16ч |
 | 23 | security-review.json | Security review удаления: symlink-родитель, журнал, регрессии | P0 | 8ч |
 | 24 | perf-stability.json | `scripts/perf-smoke.sh` и пороги производительности/стабильности | P1 | 8ч |
+| 25 | gui-redesign.json | Редизайн GUI: glassmorphism + neumorphism, тёмная/светлая темы, pill-компоненты, glow-акценты | P1 | 40ч |
+| 26 | radial-view.json | GUI: радиальный режим — sunburst/кольца глубины, dot-matrix, переключение Treemap/Radial/Dots | P1 | 32ч |
+| 27 | folder-grid-view.json | GUI: карточный (плиточный) режим папок — переключение List/Grid, folder-карточки с «язычком», glass-сайдбар, hover-glow | P1 | 24ч |
 
 ---
 
@@ -69,14 +71,14 @@
 
 | Критерий | Цель | Текущее значение |
 |----------|------|------------------|
-| Задач MVP выполнено | 24 | 24 |
-| Unit/Integration тестов | — | 128 (16 core + 12 fs + 22 scanner + 16 report + 14 delete + 12 cleanup + 17 CLI + 13 TUI + 6 GUI) |
+| Задач MVP выполнено | 28 | 27 |
+| Unit/Integration тестов | — | 135 (16 core + 12 fs + 22 scanner + 16 report + 14 delete + 12 cleanup + 17 CLI + 13 TUI + 13 GUI) |
 | Clippy warnings | 0 | 0 (workspace, all targets, macOS/Linux/Windows CI) |
 | Скорость обхода (39 740 файлов) | — | ~0.11 с, 680 MiB (`cargo run --example scan`) |
 | Задержка отмены | <100 мс | ~2 мс на 8 881 файлах (`cargo run --example cancel`) |
 | Экспорт отчёта | JSON/CSV/MD/HTML | 4 формата + ASCII treemap (`diskravel export`) |
 | Неинтерактивный режим TUI | CI/SSH | `diskravel-tui --plain` |
-| Desktop GUI | Tauri + Canvas | Treemap, zoom/pan, breadcrumbs, поиск, фильтры, темы, RU/EN |
+| Desktop GUI | Tauri + Canvas | Treemap / Radial / Dots, List / Grid, zoom/pan, breadcrumbs, поиск, фильтры, темы, RU/EN |
 | Безопасное удаление | gates + журнал | Trash/permanent, dry-run, blocklist, фраза >10 GiB, JSONL |
 | Developer cleanup | 4 профиля | `developer`, `downloads`, `media`, `system-safe`; preview + `--delete` |
 | Снапшоты | save/diff | JSON, `--dirs-only`, `--min-delta`, top-N изменений |

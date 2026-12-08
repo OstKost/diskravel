@@ -49,6 +49,12 @@ function applyStaticTranslations() {
   }
 }
 
+function syncLanguageSwitch() {
+  for (const button of document.querySelectorAll("[data-lang-choice]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.langChoice === currentLang));
+  }
+}
+
 async function loadLocale(lang) {
   const response = await fetch(`locales/${lang}.json`, { cache: "no-store" });
   if (!response.ok) throw new Error(`cannot load locales/${lang}.json (${response.status})`);
@@ -69,7 +75,7 @@ async function setLanguage(lang, { persist = true, rerender = true } = {}) {
   }
   if (persist) localStorage.setItem("diskravel-lang", currentLang);
   document.documentElement.lang = currentLang;
-  if ($("btn-lang")) $("btn-lang").textContent = currentLang === "ru" ? "EN" : "RU";
+  syncLanguageSwitch();
   applyStaticTranslations();
   if (rerender && state.report && state.currentPath) renderBrowser();
   if (rerender && !$("screen-scan").classList.contains("hidden")) {
@@ -87,24 +93,41 @@ const state = {
   entries: [],
   sortKey: "size",
   sortOrder: "desc",
+  layout: "list",
   query: "",
   caseSensitive: false,
   globalSearch: false,
   filters: { kind: "all", minSize: 0, ext: "", hidden: "all", symlink: "all" },
   zoom: { scale: 1, x: 0, y: 0 },
-  layout: [],
-  dragging: null,
+  rects: [],
+  view: "mosaic",
   hoverPath: null,
+  radial: null,
+  dots: null,
+  dragging: null,
+  hover: null,
   plan: null,
   deleteTargets: [],
   deletePermanent: false,
 };
 
-const PALETTE = [
-  "#22d3ee", "#38bdf8", "#818cf8", "#a78bfa", "#f472b6",
-  "#fb7185", "#fbbf24", "#34d399", "#2dd4bf", "#60a5fa",
-  "#c084fc", "#f97316",
-];
+let paletteCache = null;
+let paletteTheme = null;
+
+function token(name, fallback = "") {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+}
+
+/** Chart colours come from the theme tokens, never from local literals. */
+function chartPalette() {
+  const theme = document.documentElement.dataset.theme;
+  if (paletteCache && paletteTheme === theme) return paletteCache;
+  paletteCache = Array.from({ length: 12 }, (_, index) =>
+    token(`--chart-${index + 1}`, "currentColor"),
+  );
+  paletteTheme = theme;
+  return paletteCache;
+}
 
 /* ------------------------------------------------------------------ helpers */
 
@@ -138,7 +161,8 @@ function colorFor(node) {
   const key = node.kind === "directory" ? "dir:" + node.name : "ext:" + extension(node.name);
   let hash = 0;
   for (let i = 0; i < key.length; i += 1) hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
-  return PALETTE[hash % PALETTE.length];
+  const palette = chartPalette();
+  return palette[hash % palette.length];
 }
 
 function extension(name) {
@@ -167,13 +191,79 @@ function toast(message, kind = "") {
 /* -------------------------------------------------------------------- theme */
 
 function applyTheme(theme) {
-  document.documentElement.dataset.theme = theme;
-  localStorage.setItem("diskravel-theme", theme);
+  const next = theme === "light" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  localStorage.setItem("diskravel-theme", next);
+  paletteCache = null;
+  for (const button of document.querySelectorAll("[data-theme-choice]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.themeChoice === next));
+  }
+  if (state.report) drawView();
 }
 
 function toggleTheme() {
   applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
-  if (state.report) drawTreemap();
+}
+
+/* ------------------------------------------------------------------- views */
+
+const VIEWS = ["mosaic", "folders", "radial", "dots"];
+
+function syncViewSwitch() {
+  for (const button of document.querySelectorAll("[data-view-choice]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.viewChoice === state.view));
+  }
+  $("canvas-wrap").dataset.view = state.view;
+}
+
+function setView(view, { persist = true } = {}) {
+  if (!VIEWS.includes(view)) return;
+  state.view = view;
+  state.hoverPath = null;
+  syncViewSwitch();
+  if (persist) saveUiPreferences();
+  $("tooltip").classList.add("hidden");
+  drawView();
+}
+
+function cycleView() {
+  const index = VIEWS.indexOf(state.view);
+  setView(VIEWS[(index + 1) % VIEWS.length]);
+}
+
+/* -------------------------------------------------------------- list / grid */
+
+const GRID_BATCH = 120;
+let gridEntries = [];
+let gridRendered = 0;
+let gridObserver = null;
+let gridSentinel = null;
+
+function syncLayoutSwitch() {
+  for (const button of document.querySelectorAll("[data-list-choice]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.listChoice === state.layout));
+  }
+}
+
+function setLayout(layout, { persist = true } = {}) {
+  if (layout !== "list" && layout !== "grid") return;
+  state.layout = layout;
+  syncLayoutSwitch();
+  if (persist) saveUiPreferences();
+  const scroll = $("file-list").scrollTop;
+  renderList(state.entries);
+  $("file-list").scrollTop = scroll;
+}
+
+function toggleLayout() {
+  setLayout(state.layout === "grid" ? "list" : "grid");
+}
+
+function gridColumns() {
+  const container = $("file-list");
+  if (state.layout !== "grid") return 1;
+  const columns = getComputedStyle(container).gridTemplateColumns;
+  return Math.max(1, columns.split(" ").filter(Boolean).length);
 }
 
 /* ------------------------------------------------------------- ui preferences */
@@ -183,6 +273,9 @@ function loadUiPreferences() {
     const saved = JSON.parse(localStorage.getItem("diskravel-ui") || "{}");
     if (saved.sortKey) state.sortKey = saved.sortKey;
     if (saved.sortOrder === "asc" || saved.sortOrder === "desc") state.sortOrder = saved.sortOrder;
+    if (saved.view === "treemap") state.view = "mosaic";
+    else if (["mosaic", "folders", "radial", "dots"].includes(saved.view)) state.view = saved.view;
+    if (saved.layout === "grid" || saved.layout === "list") state.layout = saved.layout;
     if (saved.filters && typeof saved.filters === "object") {
       state.filters = { ...state.filters, ...saved.filters };
     }
@@ -197,6 +290,8 @@ function saveUiPreferences() {
     JSON.stringify({
       sortKey: state.sortKey,
       sortOrder: state.sortOrder,
+      view: state.view,
+      layout: state.layout,
       filters: state.filters,
     }),
   );
@@ -317,6 +412,7 @@ function setReport(report) {
   state.marked.clear();
   state.selectedPath = null;
   state.query = "";
+  state.hoverPath = null;
   $("search-input").value = "";
   for (const root of report.roots) indexNodes(root, null);
   state.rootPath = report.roots.length ? report.roots[0].path : null;
@@ -420,10 +516,11 @@ function renderBrowser() {
     : directoryName(current) || t("browser.contents");
   $("list-count").textContent = `${entries.length} / ${(current?.children || []).length}`;
 
+  renderFolderStrip(entries);
   renderList(entries);
   renderDetails();
   renderMarkBar();
-  drawTreemap();
+  drawView();
 }
 
 function renderBreadcrumb() {
@@ -458,25 +555,144 @@ function renderBreadcrumb() {
   });
 }
 
-function renderList(entries) {
-  const container = $("file-list");
-  container.replaceChildren();
+/** An entry path that exists in the visible list for the current selection. */
+function selectedListPath(entries = state.entries) {
+  if (!state.selectedPath) return null;
+  if (entries.some((node) => node.path === state.selectedPath)) return state.selectedPath;
+  let parent = parentPathOf(state.selectedPath);
+  while (parent) {
+    if (entries.some((node) => node.path === parent)) return parent;
+    parent = parentPathOf(parent);
+  }
+  return null;
+}
 
-  if (!entries.length) {
-    const empty = document.createElement("p");
-    empty.className = "muted tiny";
-    empty.style.padding = "14px";
-    empty.textContent = t("browser.empty_list");
-    container.append(empty);
+function hashString(value) {
+  let hash = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    hash = (hash * 31 + value.charCodeAt(index)) >>> 0;
+  }
+  return hash;
+}
+
+function fileGlyph(node) {
+  if (node.kind === "directory") return "▸";
+  if (node.symlink) return "⤷";
+  const ext = extension(node.name);
+  if (["png", "jpg", "jpeg", "gif", "webp", "svg", "heic", "avif"].includes(ext)) return "◧";
+  if (["mp4", "mov", "mkv", "webm", "avi"].includes(ext)) return "▶";
+  if (["mp3", "wav", "flac", "aac", "m4a"].includes(ext)) return "♪";
+  if (["zip", "tar", "gz", "bz2", "7z", "rar", "dmg", "iso"].includes(ext)) return "▣";
+  if (["rs", "js", "ts", "tsx", "jsx", "py", "go", "java", "c", "cpp", "h", "css", "html", "json"].includes(ext)) {
+    return "⌘";
+  }
+  if (["md", "txt", "pdf", "doc", "docx", "rtf"].includes(ext)) return "▤";
+  return "·";
+}
+
+function shortDate(unix) {
+  if (!unix) return "—";
+  return new Date(unix * 1000).toLocaleDateString(currentLang === "ru" ? "ru-RU" : "en-US", {
+    month: "short",
+    day: "numeric",
+  });
+}
+
+function cardTone(node) {
+  const key = node.kind === "directory" ? "dir:" + node.name : "ext:" + extension(node.name);
+  return `tone-${(hashString(key) % 6) + 1}`;
+}
+
+function createCard(node, selectedRow) {
+  const card = document.createElement("article");
+  card.className = `card ${node.kind === "directory" ? "folder" : "file"} ${cardTone(node)}`;
+  card.dataset.path = node.path;
+  card.setAttribute("role", "option");
+  card.setAttribute("aria-selected", String(node.path === selectedRow));
+  card.title = `${node.name}\n${node.path}`;
+  if (node.path === selectedRow) card.classList.add("selected");
+  if (state.marked.has(node.path)) card.classList.add("marked");
+
+  const top = document.createElement("div");
+  top.className = "card-top";
+  const icon = document.createElement("span");
+  icon.className = "card-icon";
+  icon.textContent = fileGlyph(node);
+  icon.setAttribute("aria-hidden", "true");
+
+  const mark = document.createElement("button");
+  mark.type = "button";
+  mark.className = "card-mark";
+  mark.title = t("mark.tooltip");
+  mark.setAttribute("aria-label", t("mark.tooltip"));
+  mark.textContent = state.marked.has(node.path) ? "●" : "○";
+  mark.addEventListener("click", (event) => {
+    event.stopPropagation();
+    toggleMark(node.path);
+  });
+  top.append(icon, mark);
+
+  const name = document.createElement("span");
+  name.className = "card-name";
+  name.textContent = node.name;
+
+  const meta = document.createElement("div");
+  meta.className = "card-meta";
+  const size = document.createElement("span");
+  size.className = "card-size";
+  size.textContent = human(node.size);
+  const date = document.createElement("span");
+  date.className = "card-date";
+  date.textContent = shortDate(node.modified_unix);
+  meta.append(size, date);
+
+  card.append(top, name, meta);
+  card.addEventListener("click", () => selectNode(node.path, false));
+  card.addEventListener("dblclick", () => openNode(node));
+  return card;
+}
+
+function appendGridBatch(selectedRow = selectedListPath()) {
+  if (!gridSentinel) return;
+  const next = Math.min(gridEntries.length, gridRendered + GRID_BATCH);
+  const fragment = document.createDocumentFragment();
+  for (let index = gridRendered; index < next; index += 1) {
+    fragment.append(createCard(gridEntries[index], selectedRow));
+  }
+  gridSentinel.before(fragment);
+  gridRendered = next;
+
+  if (gridRendered >= gridEntries.length) {
+    if (gridObserver) {
+      gridObserver.disconnect();
+      gridObserver = null;
+    }
+    gridSentinel.remove();
+    gridSentinel = null;
     return;
   }
+  observeGridSentinel();
+}
 
+function observeGridSentinel() {
+  if (gridObserver || !gridSentinel || !("IntersectionObserver" in window)) return;
+  gridObserver = new IntersectionObserver(
+    (records) => {
+      if (records.some((record) => record.isIntersecting)) appendGridBatch();
+    },
+    { root: $("file-list"), rootMargin: "420px" },
+  );
+  gridObserver.observe(gridSentinel);
+}
+
+function renderRows(entries, selectedRow) {
+  const container = $("file-list");
   for (const node of entries) {
     const row = document.createElement("div");
     row.className = "row";
     row.setAttribute("role", "option");
     row.dataset.path = node.path;
-    if (node.path === state.selectedPath) row.classList.add("selected");
+    if (node.path === selectedRow) row.classList.add("selected");
     if (state.marked.has(node.path)) row.classList.add("marked");
 
     const icon = document.createElement("span");
@@ -513,22 +729,119 @@ function renderList(entries) {
     row.addEventListener("dblclick", () => openNode(node));
     container.append(row);
   }
+}
 
-  const selected = container.querySelector(".row.selected");
+function renderFolderStrip(entries) {
+  const strip = $("folder-strip");
+  const head = document.querySelector(".folder-strip-head");
+  strip.replaceChildren();
+  const folders = entries.filter((node) => node.kind === "directory");
+  if (head) head.classList.toggle("hidden", folders.length === 0);
+  $("folder-count").textContent = folders.length
+    ? t("browser.items", { count: folders.length })
+    : "";
+  for (const folder of folders.slice(0, 8)) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "folder-pill";
+    button.title = folder.path;
+    if (state.marked.has(folder.path)) button.classList.add("marked");
+    const name = document.createElement("span");
+    name.className = "pill-name";
+    name.textContent = folder.name;
+    const count = document.createElement("span");
+    count.className = "pill-count";
+    count.textContent = String((folder.children || []).length);
+    button.append(name, count);
+    button.addEventListener("click", () => navigateTo(folder.path, null));
+    strip.append(button);
+  }
+}
+
+function renderList(entries) {
+  const container = $("file-list");
+  const scroll = container.scrollTop;
+  if (gridObserver) {
+    gridObserver.disconnect();
+    gridObserver = null;
+  }
+  gridSentinel = null;
+  gridEntries = [];
+  gridRendered = 0;
+  container.classList.toggle("grid", state.layout === "grid");
+  container.replaceChildren();
+  const selectedRow = selectedListPath(entries);
+
+  if (!entries.length) {
+    const empty = document.createElement("p");
+    empty.className = "muted tiny";
+    empty.style.padding = "14px";
+    empty.textContent = t("browser.empty_list");
+    container.append(empty);
+    return;
+  }
+
+  if (state.layout === "grid") {
+    gridEntries = entries.slice();
+    gridSentinel = document.createElement("div");
+    gridSentinel.className = "grid-sentinel";
+    container.append(gridSentinel);
+    if ("IntersectionObserver" in window) {
+      appendGridBatch(selectedRow);
+    } else {
+      while (gridSentinel) appendGridBatch(selectedRow);
+    }
+  } else {
+    renderRows(entries, selectedRow);
+  }
+
+  if (state.layout === "grid" && selectedRow) {
+    ensureGridRendered(entries.findIndex((node) => node.path === selectedRow));
+  }
+  const selected = container.querySelector(".row.selected, .card.selected");
   if (selected) selected.scrollIntoView({ block: "nearest" });
+  container.scrollTop = scroll;
+}
+
+function ensureGridRendered(index) {
+  if (state.layout !== "grid" || index < 0) return;
+  let guard = 0;
+  while (gridSentinel && gridRendered <= index && guard < 100) {
+    appendGridBatch();
+    guard += 1;
+  }
+}
+
+function updateListDecorations() {
+  const selectedRow = selectedListPath();
+  for (const item of $("file-list").querySelectorAll(".row, .card")) {
+    item.classList.toggle("selected", item.dataset.path === selectedRow);
+    item.classList.toggle("marked", state.marked.has(item.dataset.path));
+    if (item.classList.contains("card")) {
+      item.setAttribute("aria-selected", String(item.dataset.path === selectedRow));
+      const mark = item.querySelector(".card-mark");
+      if (mark) mark.textContent = state.marked.has(item.dataset.path) ? "●" : "○";
+    }
+  }
 }
 
 function selectNode(path, scroll = true) {
   state.selectedPath = path;
-  for (const row of $("file-list").querySelectorAll(".row")) {
-    row.classList.toggle("selected", row.dataset.path === path);
+  const selectedRow = selectedListPath();
+  if (state.layout === "grid" && selectedRow) {
+    ensureGridRendered(state.entries.findIndex((node) => node.path === selectedRow));
   }
-  if (scroll) {
-    const row = $("file-list").querySelector(`.row[data-path="${cssEscape(path)}"]`);
+  for (const item of $("file-list").querySelectorAll(".row, .card")) {
+    item.classList.toggle("selected", item.dataset.path === selectedRow);
+  }
+  if (scroll && selectedRow) {
+    const row = $("file-list").querySelector(
+      `.row[data-path="${cssEscape(selectedRow)}"], .card[data-path="${cssEscape(selectedRow)}"]`,
+    );
     if (row) row.scrollIntoView({ block: "nearest" });
   }
   renderDetails();
-  drawTreemap();
+  drawView();
 }
 
 function cssEscape(value) {
@@ -537,6 +850,7 @@ function cssEscape(value) {
 
 function navigateTo(path, selectPath) {
   if (!state.nodes.has(path)) return;
+  state.hoverPath = null;
   state.currentPath = path;
   state.selectedPath = selectPath || null;
   resetZoom();
@@ -630,9 +944,10 @@ function toggleMark(path) {
   if (!path) return;
   if (state.marked.has(path)) state.marked.delete(path);
   else state.marked.add(path);
-  renderList(state.entries);
+  updateListDecorations();
   renderMarkBar();
   renderDetails();
+  drawView();
 }
 
 function markedSize() {
@@ -645,6 +960,11 @@ function renderMarkBar() {
   $("mark-count").textContent = state.marked.size;
   $("mark-size").textContent = human(markedSize());
   $("btn-clear-marks").disabled = state.marked.size === 0;
+  const badge = $("list-marked");
+  if (badge) {
+    badge.textContent = state.marked.size ? `● ${state.marked.size}` : "";
+    badge.classList.toggle("hidden", state.marked.size === 0);
+  }
 }
 
 function deleteTargets() {
@@ -702,6 +1022,17 @@ function resetCanvasSize() {
   return { canvas, width, height, ratio };
 }
 
+function roundRectPath(context, x, y, width, height, radius) {
+  const r = Math.max(0, Math.min(radius, width / 2, height / 2));
+  context.beginPath();
+  context.moveTo(x + r, y);
+  context.arcTo(x + width, y, x + width, y + height, r);
+  context.arcTo(x + width, y + height, x, y + height, r);
+  context.arcTo(x, y + height, x, y, r);
+  context.arcTo(x, y, x + width, y, r);
+  context.closePath();
+}
+
 function drawTreemap() {
   if (!state.report) return;
   const { canvas, width, height, ratio } = resetCanvasSize();
@@ -713,54 +1044,490 @@ function drawTreemap() {
     .filter((node) => node.size > 0)
     .sort((a, b) => b.size - a.size);
 
-  state.layout = [];
-  partition(entries, 0, 0, width, height, state.layout);
+  state.rects = [];
+  partition(entries, 0, 0, width, height, state.rects);
+  $("empty-map").textContent = t("browser.empty_map");
   $("empty-map").classList.toggle("hidden", entries.length > 0);
 
   context.save();
   context.translate(state.zoom.x, state.zoom.y);
   context.scale(state.zoom.scale, state.zoom.scale);
-  const borderColor =
-    getComputedStyle(document.documentElement).getPropertyValue("--bg").trim() || "#0b1120";
 
-  for (const rect of state.layout) {
+  const surface = token("--tile-surface", token("--panel-2", "#0d1830"));
+  const highlight = token("--border-highlight", "rgba(255,255,255,0.12)");
+  const selectedColor = token("--chart-selected");
+  const markedColor = token("--chart-marked");
+  const labelColor = token("--text");
+  const muted = token("--muted");
+  const sans = token("--sans", "sans-serif");
+  const mono = token("--mono", "monospace");
+  const selectedInView = state.rects.some((rect) => rect.path === state.selectedPath);
+  const tint = document.documentElement.dataset.theme === "light" ? 0.24 : 0.34;
+  const gap = 3;
+
+  for (const rect of state.rects) {
+    if (rect.w <= 0 || rect.h <= 0) continue;
     const color = colorFor(rect);
-    context.globalAlpha = 0.82;
-    context.fillStyle = color;
-    context.fillRect(rect.x, rect.y, rect.w, rect.h);
-    context.globalAlpha = 1;
-    context.strokeStyle = borderColor;
-    context.lineWidth = 1;
-    context.strokeRect(rect.x + 0.5, rect.y + 0.5, Math.max(0, rect.w - 1), Math.max(0, rect.h - 1));
+    const inset = Math.min(gap, rect.w * 0.18, rect.h * 0.18);
+    const x = rect.x + inset / 2;
+    const y = rect.y + inset / 2;
+    const w = Math.max(1, rect.w - inset);
+    const h = Math.max(1, rect.h - inset);
+    const radius = Math.min(11, w / 4, h / 4);
+    const selected = rect.path === state.selectedPath;
+    const marked = state.marked.has(rect.path);
+    const hovered = rect.path === state.hoverPath;
+    const dimmed = selectedInView && !selected && !marked ? 0.72 : 1;
 
-    if (rect.path === state.selectedPath) {
-      context.strokeStyle = "#f8fafc";
-      context.lineWidth = 2.5;
-      context.strokeRect(rect.x + 1.5, rect.y + 1.5, Math.max(0, rect.w - 3), Math.max(0, rect.h - 3));
-    } else if (state.marked.has(rect.path)) {
-      context.strokeStyle = "#fbbf24";
-      context.lineWidth = 2;
-      context.strokeRect(rect.x + 1.5, rect.y + 1.5, Math.max(0, rect.w - 3), Math.max(0, rect.h - 3));
+    context.save();
+    context.globalAlpha = dimmed;
+    context.fillStyle = surface;
+    roundRectPath(context, x, y, w, h, radius);
+    context.fill();
+    context.globalAlpha = (selected ? tint + 0.06 : hovered ? tint + 0.08 : tint) * dimmed;
+    context.fillStyle = color;
+    context.fill();
+    context.globalAlpha = dimmed;
+    context.strokeStyle = color;
+    context.lineWidth = hovered ? 1.6 : 1;
+    context.stroke();
+    // Glass highlight along the top edge.
+    context.globalAlpha = 0.55;
+    context.strokeStyle = highlight;
+    context.beginPath();
+    context.moveTo(x + radius, y + 1);
+    context.lineTo(x + w - radius, y + 1);
+    context.stroke();
+    context.restore();
+
+    if (marked) {
+      context.save();
+      context.fillStyle = markedColor;
+      context.beginPath();
+      context.arc(x + w - 8, y + 8, 3.2, 0, Math.PI * 2);
+      context.fill();
+      context.restore();
     }
 
-    if (rect.w > 64 && rect.h > 30) {
+    if (selected || hovered) {
       context.save();
-      context.beginPath();
-      context.rect(rect.x + 3, rect.y + 2, rect.w - 6, rect.h - 4);
-      context.clip();
-      context.fillStyle = "rgba(2, 6, 23, 0.82)";
+      context.shadowColor = color;
+      context.shadowBlur = selected ? 18 : 12;
+      context.strokeStyle = selected ? selectedColor : color;
+      context.lineWidth = selected ? 2.4 : 1.5;
+      roundRectPath(context, x + 1, y + 1, w - 2, h - 2, Math.max(0, radius - 1));
+      context.stroke();
+      context.restore();
+    }
+
+    if (w > 76 && h > 34) {
+      context.save();
       const name = rect.name || baseName(rect.path);
-      context.font = "600 12px ui-monospace, Menlo, monospace";
-      context.fillText(truncate(context, name, rect.w - 10), rect.x + 6, rect.y + 17);
-      if (rect.h > 44) {
-        context.font = "11px ui-monospace, Menlo, monospace";
-        context.fillText(human(rect.size), rect.x + 6, rect.y + 32);
+      context.font = `600 12px ${sans}`;
+      const maxText = Math.max(28, w - 26);
+      const shown = truncate(context, name, maxText);
+      const nameWidth = context.measureText(shown).width;
+      context.font = `10px ${mono}`;
+      const sizeText = human(rect.size);
+      const sizeWidth = context.measureText(sizeText).width;
+      const pillWidth = Math.min(w - 12, Math.max(nameWidth, sizeWidth) + 16);
+      const pillHeight = h > 52 ? 38 : 24;
+      const px = Math.min(x + 6, x + w - pillWidth - 6);
+      const py = Math.min(y + 6, y + h - pillHeight - 6);
+      context.globalAlpha = 0.7;
+      context.fillStyle = token("--surface-inset", "rgba(4,10,22,0.55)");
+      roundRectPath(context, px, py, pillWidth, pillHeight, 8);
+      context.fill();
+      context.globalAlpha = 1;
+      context.textBaseline = "middle";
+      context.fillStyle = labelColor;
+      context.font = `600 12px ${sans}`;
+      context.fillText(truncate(context, name, pillWidth - 14), px + 8, py + (h > 52 ? 13 : 12));
+      if (h > 52) {
+        context.fillStyle = muted;
+        context.font = `10px ${mono}`;
+        context.fillText(human(rect.size), px + 8, py + 27);
       }
       context.restore();
     }
   }
 
   context.restore();
+}
+
+/* ------------------------------------------------------------- folder tiles */
+
+function miniTone(index) {
+  return `mini-tone-${(index % 6) + 1}`;
+}
+
+function renderTileBoard() {
+  const board = $("tile-board");
+  const scroll = board.scrollTop;
+  board.replaceChildren();
+  $("empty-map").classList.add("hidden");
+  const entries = state.entries.filter((node) => node.size > 0);
+  if (!entries.length) {
+    const empty = document.createElement("p");
+    empty.className = "muted tiny tile-empty";
+    empty.textContent = t("browser.empty_list");
+    board.append(empty);
+    board.scrollTop = scroll;
+    return;
+  }
+
+  const selectedRow = selectedListPath();
+  entries.forEach((node) => {
+    const card = document.createElement("article");
+    card.className = `card tile-card ${node.kind === "directory" ? "folder" : "file"} ${cardTone(node)}`;
+    card.dataset.path = node.path;
+    card.setAttribute("role", "option");
+    card.setAttribute("aria-selected", String(node.path === selectedRow));
+    card.title = `${node.name}\n${node.path}`;
+    if (node.path === selectedRow) card.classList.add("selected");
+    if (state.marked.has(node.path)) card.classList.add("marked");
+
+    const top = document.createElement("div");
+    top.className = "card-top";
+    const icon = document.createElement("span");
+    icon.className = "card-icon";
+    icon.textContent = fileGlyph(node);
+    const mark = document.createElement("button");
+    mark.type = "button";
+    mark.className = "card-mark";
+    mark.textContent = state.marked.has(node.path) ? "●" : "○";
+    mark.title = t("mark.tooltip");
+    mark.setAttribute("aria-label", t("mark.tooltip"));
+    mark.addEventListener("click", (event) => {
+      event.stopPropagation();
+      toggleMark(node.path);
+    });
+    top.append(icon, mark);
+
+    const name = document.createElement("div");
+    name.className = "card-name";
+    name.textContent = node.name;
+
+    const preview = document.createElement("div");
+    preview.className = "tile-preview";
+    if (node.kind === "directory") {
+      const children = (node.children || [])
+        .filter((child) => child.size > 0)
+        .slice()
+        .sort((a, b) => b.size - a.size)
+        .slice(0, 6);
+      if (children.length) {
+        children.forEach((child, index) => {
+          const segment = document.createElement("span");
+          segment.className = miniTone(index);
+          segment.style.flexGrow = String(Math.max(1, child.size));
+          segment.title = `${child.name} · ${human(child.size)}`;
+          preview.append(segment);
+        });
+      } else {
+        const segment = document.createElement("span");
+        segment.className = "mini-tone-2";
+        segment.style.flexGrow = "1";
+        preview.append(segment);
+      }
+    } else {
+      const segment = document.createElement("span");
+      segment.className = miniTone(hashString(extension(node.name)));
+      segment.style.flexGrow = "1";
+      preview.append(segment);
+    }
+
+    const stats = document.createElement("div");
+    stats.className = "tile-stats";
+    const size = document.createElement("strong");
+    size.textContent = human(node.size);
+    const files = document.createElement("span");
+    files.textContent = t("browser.files_count", { count: (node.files || 0).toLocaleString() });
+    const date = document.createElement("span");
+    date.className = "tile-date";
+    date.textContent = shortDate(node.modified_unix);
+    stats.append(size, files, date);
+
+    card.append(top, name, preview, stats);
+    card.addEventListener("click", () => selectNode(node.path, false));
+    card.addEventListener("dblclick", () => openNode(node));
+    board.append(card);
+  });
+  board.scrollTop = scroll;
+}
+
+/* ------------------------------------------------------------ radial views */
+
+function drawView() {
+  if (!state.report) return;
+  const folders = state.view === "folders";
+  $("tile-board").classList.toggle("hidden", !folders);
+  $("treemap").classList.toggle("hidden", folders);
+  $("btn-zoom-reset").classList.toggle("hidden", state.view !== "mosaic");
+  $("tooltip").classList.add("hidden");
+  if (folders) {
+    renderTileBoard();
+    return;
+  }
+  if (state.view === "radial") drawRadial();
+  else if (state.view === "dots") drawDots();
+  else drawTreemap();
+}
+
+function radialEntries() {
+  const entries = state.entries
+    .filter((node) => node.size > 0)
+    .slice()
+    .sort((a, b) => b.size - a.size);
+  if (state.query && state.globalSearch) return entries;
+  return entries.map((node) => radialEntry(node, 0));
+}
+
+function radialEntry(node, depth) {
+  const children =
+    depth < 2 && Array.isArray(node.children)
+      ? node.children
+          .filter((child) => child.size > 0 && passesFilters(child) && matchesName(child))
+          .sort((a, b) => b.size - a.size)
+          .slice(0, 28)
+          .map((child) => radialEntry(child, depth + 1))
+      : [];
+  return {
+    path: node.path,
+    name: node.name,
+    size: node.size,
+    files: node.files || 0,
+    kind: node.kind,
+    children,
+  };
+}
+
+function wedgePath(context, sector, layout) {
+  context.beginPath();
+  context.arc(layout.cx, layout.cy, sector.r1, sector.a0, sector.a1, false);
+  context.arc(layout.cx, layout.cy, sector.r0, sector.a1, sector.a0, true);
+  context.closePath();
+}
+
+function drawRadialGrid(context, layout, width) {
+  const grid = token("--radial-grid", "transparent");
+  const guide = token("--radial-guide", "transparent");
+  context.save();
+  context.strokeStyle = grid;
+  context.lineWidth = 1;
+  for (let ring = 1; ring <= layout.ringCount; ring += 1) {
+    const radius = layout.innerRadius + layout.ringStep * ring;
+    context.beginPath();
+    context.arc(layout.cx, layout.cy, radius, 0, Math.PI * 2);
+    context.stroke();
+  }
+  context.strokeStyle = guide;
+  const spokes = width < 520 ? 12 : 24;
+  for (let index = 0; index < spokes; index += 1) {
+    const angle = layout.startAngle + (index / spokes) * Math.PI * 2;
+    context.beginPath();
+    context.moveTo(
+      layout.cx + Math.cos(angle) * layout.innerRadius,
+      layout.cy + Math.sin(angle) * layout.innerRadius,
+    );
+    context.lineTo(
+      layout.cx + Math.cos(angle) * layout.maxRadius,
+      layout.cy + Math.sin(angle) * layout.maxRadius,
+    );
+    context.stroke();
+  }
+  context.restore();
+}
+
+function drawRadialCenter(context, layout) {
+  const current = currentNode();
+  const centerName = directoryName(current) || t("view.center");
+  const centerFill = token("--radial-center", "transparent");
+  const centerRing = token("--radial-center-ring", "transparent");
+  const label = token("--radial-label");
+  const muted = token("--radial-muted");
+  const sans = token("--sans", "sans-serif");
+  const mono = token("--mono", "monospace");
+
+  context.save();
+  context.beginPath();
+  context.arc(layout.cx, layout.cy, layout.innerRadius * 0.94, 0, Math.PI * 2);
+  context.fillStyle = centerFill;
+  context.fill();
+  context.strokeStyle = centerRing;
+  context.lineWidth = 1.5;
+  context.stroke();
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.fillStyle = label;
+  context.font = `600 13px ${sans}`;
+  context.fillText(truncate(context, centerName, layout.innerRadius * 1.45), layout.cx, layout.cy - 5);
+  context.fillStyle = muted;
+  context.font = `11px ${mono}`;
+  context.fillText(human(layout.total), layout.cx, layout.cy + 13);
+  context.restore();
+}
+
+function drawSectorLabels(context, layout) {
+  const label = token("--radial-label");
+  const muted = token("--radial-muted");
+  const sans = token("--sans", "sans-serif");
+  const mono = token("--mono", "monospace");
+  const candidates = layout.sectors
+    .filter((sector) => sector.depth === 0 && sector.path && sector.a1 - sector.a0 > 0.22)
+    .sort((a, b) => b.size - a.size)
+    .slice(0, 7);
+
+  for (const sector of candidates) {
+    const mid = (sector.a0 + sector.a1) / 2;
+    const radius = (sector.r0 + sector.r1) * 0.62;
+    const maxWidth = Math.max(40, (sector.a1 - sector.a0) * radius * 0.88);
+    context.save();
+    context.translate(layout.cx, layout.cy);
+    context.rotate(mid);
+    let x = radius;
+    if (mid > Math.PI / 2 || mid < -Math.PI / 2) {
+      context.rotate(Math.PI);
+      x = -radius;
+    }
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillStyle = label;
+    context.font = `600 12px ${sans}`;
+    context.fillText(truncate(context, sector.name, maxWidth), x, -7);
+    context.fillStyle = muted;
+    context.font = `10px ${mono}`;
+    context.fillText(human(sector.size), x, 8);
+    context.restore();
+  }
+}
+
+function drawRadial() {
+  const { canvas, width, height, ratio } = resetCanvasSize();
+  const context = canvas.getContext("2d");
+  context.setTransform(ratio, 0, 0, ratio, 0, 0);
+  context.clearRect(0, 0, width, height);
+
+  const entries = radialEntries();
+  $("empty-map").textContent = t("view.empty");
+  $("empty-map").classList.toggle("hidden", entries.length > 0);
+  if (!entries.length) {
+    state.radial = null;
+    return;
+  }
+
+  const layout = window.DiskravelRadial.layoutSunburst(entries, {
+    width,
+    height,
+    rings: 4,
+    minAngle: 0.012,
+    maxSectors: 650,
+    maxChildren: 40,
+    otherLabel: t("view.other"),
+  });
+  state.radial = layout;
+  drawRadialGrid(context, layout, width);
+
+  const selectedColor = token("--chart-selected");
+  const markedColor = token("--chart-marked");
+  for (const sector of layout.sectors) {
+    const color = colorFor(sector);
+    wedgePath(context, sector, layout);
+    context.globalAlpha = Math.max(0.55, 0.95 - sector.depth * 0.12);
+    context.fillStyle = color;
+    context.fill();
+    context.globalAlpha = 1;
+    if (sector.path && sector.path === state.selectedPath) {
+      context.strokeStyle = selectedColor;
+      context.lineWidth = 2.5;
+      context.stroke();
+    } else if (sector.path && state.marked.has(sector.path)) {
+      context.strokeStyle = markedColor;
+      context.lineWidth = 2;
+      context.stroke();
+    }
+  }
+
+  drawSectorLabels(context, layout);
+  drawRadialCenter(context, layout);
+
+  if (layout.aggregatedCount > 0) {
+    context.save();
+    context.fillStyle = token("--radial-muted");
+    context.font = `10px ${token("--mono", "monospace")}`;
+    context.textAlign = "left";
+    context.textBaseline = "bottom";
+    context.fillText(
+      t("view.aggregated", { count: layout.aggregatedCount }),
+      14,
+      height - 12,
+    );
+    context.restore();
+  }
+}
+
+function drawDots() {
+  const { canvas, width, height, ratio } = resetCanvasSize();
+  const context = canvas.getContext("2d");
+  context.setTransform(ratio, 0, 0, ratio, 0, 0);
+  context.clearRect(0, 0, width, height);
+
+  const entries = radialEntries().map((entry) => ({ ...entry, children: [] }));
+  $("empty-map").textContent = t("view.empty");
+  $("empty-map").classList.toggle("hidden", entries.length > 0);
+  if (!entries.length) {
+    state.dots = null;
+    return;
+  }
+
+  const layout = window.DiskravelRadial.layoutDots(entries, {
+    width,
+    height,
+    targetDots: width < 600 ? 800 : 1500,
+    maxDots: 3000,
+    spacing: width < 600 ? 9 : 11.5,
+    dotRadius: 4.2,
+  });
+  state.dots = layout;
+
+  const grid = token("--radial-grid", "transparent");
+  context.save();
+  context.strokeStyle = grid;
+  context.lineWidth = 1;
+  for (let ring = 0; ring < 7; ring += 1) {
+    const radius = layout.innerRadius + ((layout.maxRadius - layout.innerRadius) / 7) * ring;
+    context.beginPath();
+    context.arc(layout.cx, layout.cy, radius, 0, Math.PI * 2);
+    context.stroke();
+  }
+  context.restore();
+
+  const selectedColor = token("--chart-selected");
+  const markedColor = token("--chart-marked");
+  for (const dot of layout.dots) {
+    const color = colorFor(dot.entry);
+    const selected = dot.entry.path === state.selectedPath;
+    const marked = state.marked.has(dot.entry.path);
+    context.globalAlpha = selected || marked ? 0.28 : 0.16;
+    context.fillStyle = color;
+    context.beginPath();
+    context.arc(dot.x, dot.y, dot.radius * 2.1, 0, Math.PI * 2);
+    context.fill();
+    context.globalAlpha = 0.95;
+    context.beginPath();
+    context.arc(dot.x, dot.y, dot.radius, 0, Math.PI * 2);
+    context.fill();
+    context.globalAlpha = 1;
+    if (selected || marked) {
+      context.beginPath();
+      context.arc(dot.x, dot.y, dot.radius + 2.2, 0, Math.PI * 2);
+      context.strokeStyle = selected ? selectedColor : markedColor;
+      context.lineWidth = 1.8;
+      context.stroke();
+    }
+  }
+
+  drawRadialCenter(context, layout);
 }
 
 function truncate(context, text, maxWidth) {
@@ -783,11 +1550,25 @@ function canvasPoint(event) {
 }
 
 function hitTest(x, y) {
-  for (let i = state.layout.length - 1; i >= 0; i -= 1) {
-    const rect = state.layout[i];
+  for (let i = state.rects.length - 1; i >= 0; i -= 1) {
+    const rect = state.rects[i];
     if (x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h) return rect;
   }
   return null;
+}
+
+/** Resolve the entry under the pointer for the active chart mode. */
+function hitTestPoint(point) {
+  const radial = window.DiskravelRadial;
+  if (state.view === "radial") {
+    return state.radial && radial ? radial.sectorAt(state.radial, point.x, point.y) : null;
+  }
+  if (state.view === "dots") {
+    if (!state.dots || !radial) return null;
+    const dot = radial.dotAt(state.dots, point.x, point.y);
+    return dot ? dot.entry : null;
+  }
+  return hitTest(point.baseX, point.baseY);
 }
 
 /* -------------------------------------------------------------- delete flow */
@@ -1042,10 +1823,18 @@ function bindEvents() {
     if (event.key === "Enter") startScan($("path-input").value);
   });
   $("btn-cancel").addEventListener("click", () => invoke("cancel_scan"));
-  $("btn-theme").addEventListener("click", toggleTheme);
-  $("btn-lang").addEventListener("click", () => {
-    setLanguage(currentLang === "ru" ? "en" : "ru");
-  });
+  for (const button of document.querySelectorAll("[data-theme-choice]")) {
+    button.addEventListener("click", () => applyTheme(button.dataset.themeChoice));
+  }
+  for (const button of document.querySelectorAll("[data-lang-choice]")) {
+    button.addEventListener("click", () => setLanguage(button.dataset.langChoice));
+  }
+  for (const button of document.querySelectorAll("[data-view-choice]")) {
+    button.addEventListener("click", () => setView(button.dataset.viewChoice));
+  }
+  for (const button of document.querySelectorAll("[data-list-choice]")) {
+    button.addEventListener("click", () => setLayout(button.dataset.listChoice));
+  }
   $("btn-help").addEventListener("click", () => $("help-modal").classList.remove("hidden"));
   $("btn-help-close").addEventListener("click", () => $("help-modal").classList.add("hidden"));
   $("btn-rescan").addEventListener("click", () => {
@@ -1102,9 +1891,10 @@ function bindEvents() {
   });
   $("btn-clear-marks").addEventListener("click", () => {
     state.marked.clear();
-    renderList(state.entries);
+    updateListDecorations();
     renderMarkBar();
     renderDetails();
+    drawView();
   });
 
   $("btn-trash").addEventListener("click", () => openDelete(false));
@@ -1128,24 +1918,29 @@ function bindEvents() {
 
   const canvas = $("treemap");
   canvas.addEventListener("mousemove", (event) => {
-    if (state.dragging) {
+    if (state.dragging && state.view === "mosaic") {
       const dx = event.clientX - state.dragging.x;
       const dy = event.clientY - state.dragging.y;
       if (Math.abs(dx) + Math.abs(dy) > 3) state.dragging.moved = true;
       state.zoom.x = state.dragging.originX + dx;
       state.zoom.y = state.dragging.originY + dy;
-      drawTreemap();
+      drawView();
       return;
     }
     const point = canvasPoint(event);
-    const rect = hitTest(point.baseX, point.baseY);
+    const rect = hitTestPoint(point);
     const tooltip = $("tooltip");
+    const hovered = rect?.path || null;
+    if (state.view === "mosaic" && state.hoverPath !== hovered) {
+      state.hoverPath = hovered;
+      drawView();
+    }
     if (!rect) {
       tooltip.classList.add("hidden");
       return;
     }
     tooltip.textContent = t("toast.tooltip", {
-      path: rect.path,
+      path: rect.path || t("view.other"),
       size: human(rect.size),
       files: (rect.files || 0).toLocaleString(),
     });
@@ -1159,9 +1954,17 @@ function bindEvents() {
 
   canvas.addEventListener("mouseleave", () => {
     $("tooltip").classList.add("hidden");
+    if (state.hoverPath) {
+      state.hoverPath = null;
+      if (state.view === "mosaic") drawView();
+    }
   });
 
   canvas.addEventListener("mousedown", (event) => {
+    if (state.view !== "mosaic") {
+      state.dragging = null;
+      return;
+    }
     state.dragging = {
       x: event.clientX,
       y: event.clientY,
@@ -1174,21 +1977,22 @@ function bindEvents() {
   canvas.addEventListener("mouseup", (event) => {
     const dragging = state.dragging;
     state.dragging = null;
-    if (!dragging || dragging.moved) return;
+    if (dragging && dragging.moved) return;
     const point = canvasPoint(event);
-    const rect = hitTest(point.baseX, point.baseY);
-    if (rect) selectNode(rect.path, true);
+    const rect = hitTestPoint(point);
+    if (rect && rect.path) selectNode(rect.path, true);
   });
 
   canvas.addEventListener("dblclick", (event) => {
     const point = canvasPoint(event);
-    const rect = hitTest(point.baseX, point.baseY);
+    const rect = hitTestPoint(point);
     if (rect) openNode(rect);
   });
 
   canvas.addEventListener(
     "wheel",
     (event) => {
+      if (state.view !== "mosaic") return;
       event.preventDefault();
       const point = canvasPoint(event);
       const factor = event.deltaY < 0 ? 1.15 : 0.87;
@@ -1196,16 +2000,16 @@ function bindEvents() {
       state.zoom.x = point.x - point.baseX * next;
       state.zoom.y = point.y - point.baseY * next;
       state.zoom.scale = next;
-      drawTreemap();
+      drawView();
     },
     { passive: false },
   );
 
   document.addEventListener("keydown", handleKey);
-  window.addEventListener("resize", () => state.report && drawTreemap());
+  window.addEventListener("resize", () => state.report && drawView());
 
   if (window.ResizeObserver) {
-    new ResizeObserver(() => state.report && drawTreemap()).observe($("canvas-wrap"));
+    new ResizeObserver(() => state.report && drawView()).observe($("canvas-wrap"));
   }
 }
 
@@ -1242,15 +2046,19 @@ function handleKey(event) {
 
   switch (event.key) {
     case "j":
-    case "ArrowDown":
+    case "ArrowDown": {
       event.preventDefault();
-      moveSelection(1);
+      const step = state.layout === "grid" ? gridColumns() : 1;
+      moveSelection(step);
       break;
+    }
     case "k":
-    case "ArrowUp":
+    case "ArrowUp": {
       event.preventDefault();
-      moveSelection(-1);
+      const step = state.layout === "grid" ? gridColumns() : 1;
+      moveSelection(-step);
       break;
+    }
     case "g":
       if (state.entries.length) selectNode(state.entries[0].path, true);
       break;
@@ -1258,16 +2066,30 @@ function handleKey(event) {
       if (state.entries.length) selectNode(state.entries[state.entries.length - 1].path, true);
       break;
     case "Enter":
-    case "ArrowRight":
     case "l": {
       const node = selectedOrCurrent();
       if (node) openNode(node);
       break;
     }
+    case "ArrowRight":
+      event.preventDefault();
+      if (state.layout === "grid") {
+        moveSelection(1);
+        break;
+      }
+      if (selectedOrCurrent()) openNode(selectedOrCurrent());
+      break;
     case "Backspace":
-    case "ArrowLeft":
     case "h":
       event.preventDefault();
+      goUp();
+      break;
+    case "ArrowLeft":
+      event.preventDefault();
+      if (state.layout === "grid") {
+        moveSelection(-1);
+        break;
+      }
       goUp();
       break;
     case " ":
@@ -1279,6 +2101,13 @@ function handleKey(event) {
       break;
     case "S":
       flipOrder();
+      break;
+    case "v":
+    case "V":
+      cycleView();
+      break;
+    case "m":
+      toggleLayout();
       break;
     case "/":
       event.preventDefault();
@@ -1322,6 +2151,8 @@ async function init() {
   const preferred = window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark";
   applyTheme(savedTheme || preferred);
   loadUiPreferences();
+  syncViewSwitch();
+  syncLayoutSwitch();
 
   bindEvents();
   syncPreferenceControls();

@@ -1,231 +1,418 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Diskravel — see the structure behind your storage</title>
-  <meta name="description" content="Diskravel — кроссплатформенный анализатор диска на Rust: GUI, TUI и CLI на общем ядре. Анализ безопасен, удаление подтверждается.">
-  <link rel="icon" href="images/gui-start.png">
+  <title>Diskravel 1.1 — see the structure behind your storage</title>
+  <meta name="description" content="Diskravel 1.1 — кроссплатформенный анализатор диска на Rust. Новый GUI: Mosaic, Folders, Radial и Dots, glass/neumorphic темы, безопасное удаление, TUI и CLI.">
+  <link rel="icon" href="images/gui-treemap.png">
   <style>
     :root {
-      color-scheme: dark light;
-      --bg: #0e1116;
-      --surface: #161b22;
-      --surface-2: #1f2630;
-      --text: #e6edf3;
-      --muted: #9aa7b4;
-      --accent: #4cc2ff;
-      --accent-2: #7ee787;
-      --border: #2a3441;
-      --shadow: 0 18px 50px rgba(0, 0, 0, .35);
+      color-scheme: dark;
+      --bg: #060b18;
+      --bg-soft: #0b1630;
+      --surface: rgba(12, 22, 42, 0.72);
+      --surface-strong: #0d1830;
+      --surface-2: #111d36;
+      --text: #eaf1ff;
+      --muted: #a3b4d6;
+      --accent: #4ee7c4;
+      --accent-2: #57b9ff;
+      --accent-3: #b98cff;
+      --warn: #ffd166;
+      --border: rgba(148, 184, 255, 0.16);
+      --border-strong: rgba(148, 184, 255, 0.3);
+      --shadow: 0 28px 70px rgba(1, 5, 14, 0.6);
+      --glow: 0 0 46px rgba(78, 231, 196, 0.18), 0 0 90px rgba(87, 185, 255, 0.12);
+      --pill: rgba(255, 255, 255, 0.06);
+      --code: rgba(5, 12, 26, 0.72);
     }
-    @media (prefers-color-scheme: light) {
-      :root {
-        --bg: #f6f8fa;
-        --surface: #ffffff;
-        --surface-2: #eef2f6;
-        --text: #1f2328;
-        --muted: #59636e;
-        --accent: #0969da;
-        --accent-2: #1a7f37;
-        --border: #d0d7de;
-        --shadow: 0 18px 50px rgba(31, 35, 40, .12);
-      }
+    html[data-theme="light"] {
+      color-scheme: light;
+      --bg: #e7edf7;
+      --bg-soft: #f9fbff;
+      --surface: rgba(246, 249, 255, 0.82);
+      --surface-strong: #f7faff;
+      --surface-2: #e6ecf7;
+      --text: #101a33;
+      --muted: #4f5f80;
+      --accent: #0f7bff;
+      --accent-2: #00a894;
+      --accent-3: #8f57ff;
+      --warn: #9a6700;
+      --border: rgba(24, 44, 84, 0.12);
+      --border-strong: rgba(24, 44, 84, 0.22);
+      --shadow: 0 24px 54px rgba(37, 61, 110, 0.16);
+      --glow: 0 18px 46px rgba(15, 123, 255, 0.12);
+      --pill: rgba(255, 255, 255, 0.7);
+      --code: #101a33;
     }
     * { box-sizing: border-box; }
     html { scroll-behavior: smooth; }
     body {
       margin: 0;
-      background: var(--bg);
+      background:
+        radial-gradient(1000px 740px at 10% -10%, rgba(78, 231, 196, 0.13), transparent 62%),
+        radial-gradient(900px 680px at 100% 0%, rgba(87, 185, 255, 0.13), transparent 58%),
+        radial-gradient(800px 560px at 50% 115%, rgba(185, 140, 255, 0.1), transparent 62%),
+        var(--bg);
+      background-attachment: fixed;
       color: var(--text);
-      font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, sans-serif;
+      font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Ubuntu, sans-serif;
+      -webkit-font-smoothing: antialiased;
     }
-    a { color: var(--accent); text-decoration: none; }
+    a { color: var(--accent-2); text-decoration: none; }
     a:hover { text-decoration: underline; }
     code {
       font: .9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       background: var(--surface-2);
-      padding: .15em .4em;
+      padding: .15em .42em;
       border-radius: 6px;
     }
-    .wrap { width: min(1080px, calc(100% - 40px)); margin: 0 auto; }
+    .wrap { width: min(1180px, calc(100% - 40px)); margin: 0 auto; }
     header.site {
-      border-bottom: 1px solid var(--border);
-      background: color-mix(in srgb, var(--bg) 88%, transparent);
       position: sticky;
       top: 0;
-      backdrop-filter: blur(10px);
-      z-index: 10;
+      z-index: 20;
+      border-bottom: 1px solid var(--border);
+      background: color-mix(in srgb, var(--bg) 72%, transparent);
+      backdrop-filter: blur(20px) saturate(140%);
     }
     header.site .wrap {
       display: flex;
       align-items: center;
-      gap: 20px;
-      padding: 14px 0;
+      gap: 22px;
+      padding: 13px 0;
     }
-    .brand { font-weight: 700; font-size: 1.15rem; letter-spacing: .3px; }
-    .brand span { color: var(--accent); }
-    nav { margin-left: auto; display: flex; gap: 18px; flex-wrap: wrap; }
-    nav a { color: var(--muted); font-size: .92rem; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 750; letter-spacing: .2px; }
+    .brand-mark {
+      display: grid; place-items: center;
+      width: 30px; height: 30px; border-radius: 50%;
+      color: #04121a; font-size: 17px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      box-shadow: 0 0 26px rgba(78, 231, 196, 0.35);
+    }
+    html[data-theme="light"] .brand-mark { color: #fff; }
+    nav { margin-left: auto; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+    nav a { color: var(--muted); font-size: .9rem; }
     nav a:hover { color: var(--text); text-decoration: none; }
-    .hero { padding: 72px 0 40px; display: grid; gap: 28px; }
+    .theme-toggle {
+      width: 36px; height: 36px; padding: 0;
+      border-radius: 50%; border: 1px solid var(--border);
+      background: var(--pill); color: var(--text);
+      font: inherit; font-size: 15px; cursor: pointer;
+      transition: border-color .15s ease, box-shadow .15s ease;
+    }
+    .theme-toggle:hover { border-color: var(--accent-2); box-shadow: var(--glow); }
+    .hero { display: grid; grid-template-columns: 1.02fr .98fr; gap: 46px; align-items: center; padding: 74px 0 54px; }
     .badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      width: fit-content;
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--muted);
-      border-radius: 999px;
-      padding: 6px 14px;
-      font-size: .82rem;
+      display: inline-flex; align-items: center; gap: 8px; width: fit-content;
+      border: 1px solid var(--border); background: var(--pill);
+      color: var(--muted); border-radius: 999px; padding: 6px 14px;
+      font-size: .8rem; box-shadow: var(--glow);
     }
-    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent-2); }
-    h1 { font-size: clamp(2.1rem, 5vw, 3.5rem); line-height: 1.08; margin: 0; letter-spacing: -.02em; }
-    h1 .accent { color: var(--accent); }
-    .lead { font-size: clamp(1.05rem, 2vw, 1.28rem); color: var(--muted); max-width: 760px; margin: 0; }
-    .actions { display: flex; gap: 12px; flex-wrap: wrap; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 12px var(--accent); }
+    h1 {
+      font-size: clamp(2.35rem, 4.6vw, 4.15rem);
+      line-height: 1.03; margin: 18px 0 18px; letter-spacing: -.035em;
+    }
+    h1 .accent {
+      background: linear-gradient(115deg, var(--accent), var(--accent-2) 55%, var(--accent-3));
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+    }
+    .lead { font-size: clamp(1.02rem, 1.7vw, 1.2rem); color: var(--muted); max-width: 680px; margin: 0; }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 26px; }
     .btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 11px 18px;
-      border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--text);
-      font-weight: 600;
-      font-size: .95rem;
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 11px 19px; border-radius: 999px;
+      border: 1px solid var(--border); background: var(--pill);
+      color: var(--text); font-weight: 650; font-size: .94rem;
+      transition: border-color .15s ease, box-shadow .18s ease, transform .1s ease;
     }
-    .btn:hover { text-decoration: none; border-color: var(--accent); }
-    .btn.primary { background: var(--accent); border-color: var(--accent); color: #04121c; }
-    @media (prefers-color-scheme: light) { .btn.primary { color: #fff; } }
+    .btn:hover { text-decoration: none; border-color: var(--accent-2); box-shadow: var(--glow); transform: translateY(-1px); }
+    .btn.primary {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      border-color: transparent; color: #04121a;
+    }
+    html[data-theme="light"] .btn.primary { color: #fff; }
+    .pills { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 22px; }
+    .pill {
+      font-size: .79rem; color: var(--muted);
+      border: 1px solid var(--border); background: var(--pill);
+      border-radius: 999px; padding: 5px 11px;
+    }
     .shot {
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      overflow: hidden;
+      position: relative; border: 1px solid var(--border);
+      border-radius: 24px; padding: 7px;
+      background: color-mix(in srgb, var(--surface-strong) 72%, transparent);
+      box-shadow: var(--shadow), var(--glow);
+      backdrop-filter: blur(18px);
+    }
+    .shot img { display: block; width: 100%; height: auto; border-radius: 18px; }
+    .shot::before {
+      content: ""; position: absolute; inset: 18% 22% -12%;
+      background: radial-gradient(circle, rgba(78, 231, 196, 0.24), transparent 66%);
+      filter: blur(40px); z-index: -1;
+    }
+    .float {
+      position: absolute; display: inline-flex; align-items: center; gap: 6px;
+      padding: 7px 12px; border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: color-mix(in srgb, var(--surface-strong) 78%, transparent);
+      backdrop-filter: blur(12px); color: var(--text);
+      font-size: .74rem; box-shadow: var(--shadow);
+    }
+    .float.a { top: -16px; left: 20px; }
+    .float.b { bottom: -16px; right: 20px; }
+    .float .swatch { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+    .float .swatch.b2 { background: var(--accent-2); }
+    section { padding: 58px 0; }
+    .section-head { display: flex; align-items: end; justify-content: space-between; gap: 24px; margin-bottom: 26px; }
+    .kicker { font-size: .74rem; letter-spacing: .16em; text-transform: uppercase; color: var(--accent); font-weight: 700; }
+    h2 { font-size: clamp(1.5rem, 2.8vw, 2.15rem); margin: 4px 0 0; letter-spacing: -.025em; }
+    .section-head p { margin: 0; max-width: 520px; color: var(--muted); font-size: .94rem; }
+    .modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+    .mode {
+      position: relative; overflow: hidden;
+      border: 1px solid var(--border); border-radius: 22px;
+      background: linear-gradient(155deg, color-mix(in srgb, var(--surface-2) 75%, transparent), var(--surface));
       box-shadow: var(--shadow);
-      background: var(--surface);
+      transition: transform .16s ease, border-color .16s ease, box-shadow .2s ease;
     }
-    .shot img { display: block; width: 100%; height: auto; }
-    section { padding: 44px 0; }
-    h2 { font-size: clamp(1.35rem, 2.4vw, 1.9rem); margin: 0 0 20px; letter-spacing: -.01em; }
-    .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+    .mode:hover { transform: translateY(-3px); border-color: var(--border-strong); box-shadow: var(--shadow), var(--glow); }
+    .mode img { display: block; width: 100%; height: auto; border-bottom: 1px solid var(--border); }
+    .mode .body { padding: 16px 18px 18px; }
+    .mode h3 { margin: 0 0 5px; font-size: 1.05rem; letter-spacing: -.01em; }
+    .mode p { margin: 0; color: var(--muted); font-size: .9rem; }
+    .tag {
+      display: inline-flex; margin-bottom: 8px; padding: 3px 9px;
+      border-radius: 999px; border: 1px solid var(--border);
+      color: var(--accent); font-size: .7rem; letter-spacing: .1em; text-transform: uppercase;
+    }
+    .themes { display: grid; grid-template-columns: 1.1fr .9fr; gap: 20px; align-items: start; }
+    .themes .shot { box-shadow: var(--shadow); }
+    .theme-copy { display: flex; flex-direction: column; gap: 14px; }
+    .theme-copy .panel {
+      border: 1px solid var(--border); border-radius: 20px; padding: 22px;
+      background: var(--surface); box-shadow: var(--shadow); backdrop-filter: blur(16px);
+    }
+    .theme-copy h3 { margin: 0 0 6px; font-size: 1.1rem; }
+    .theme-copy p { margin: 0 0 10px; color: var(--muted); font-size: .92rem; }
+    .features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
     .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 20px;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 18px; padding: 20px; box-shadow: var(--shadow);
+      backdrop-filter: blur(14px);
     }
-    .card h3 { margin: 0 0 8px; font-size: 1.02rem; }
-    .card p { margin: 0; color: var(--muted); font-size: .93rem; }
-    .terminal {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      overflow: hidden;
-    }
+    .card h3 { margin: 0 0 7px; font-size: 1rem; }
+    .card p { margin: 0; color: var(--muted); font-size: .91rem; }
+    .grid-2 { display: grid; grid-template-columns: 1.05fr .95fr; gap: 20px; align-items: start; }
+    .terminal { border: 1px solid var(--border); border-radius: 18px; overflow: hidden; background: var(--surface); box-shadow: var(--shadow); }
     .terminal .bar {
       display: flex; gap: 7px; padding: 11px 14px;
       border-bottom: 1px solid var(--border); background: var(--surface-2);
     }
-    .terminal .bar i { width: 11px; height: 11px; border-radius: 50%; background: var(--muted); opacity: .5; }
+    .terminal .bar i { width: 11px; height: 11px; border-radius: 50%; background: var(--muted); opacity: .45; }
     pre {
-      margin: 0; padding: 20px; overflow-x: auto;
-      font: .88rem/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      color: var(--text);
+      margin: 0; padding: 19px 20px; overflow-x: auto;
+      font: .87rem/1.75 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: var(--text); background: var(--code);
     }
     pre .c { color: var(--muted); }
-    pre .g { color: var(--accent-2); }
-    .pills { display: flex; gap: 8px; flex-wrap: wrap; }
-    .pill {
-      font-size: .82rem; color: var(--muted);
-      border: 1px solid var(--border); background: var(--surface);
-      border-radius: 999px; padding: 5px 12px;
-    }
+    pre .g { color: var(--accent); }
     .safety {
-      border-left: 3px solid var(--accent-2);
-      background: var(--surface);
-      border-radius: 0 14px 14px 0;
-      padding: 18px 22px;
-      color: var(--muted);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent);
+      border-radius: 0 18px 18px 0;
+      background: var(--surface); box-shadow: var(--shadow);
+      padding: 22px 24px; color: var(--muted);
     }
     .safety strong { color: var(--text); }
+    .safety p { margin: 0 0 10px; }
+    .safety p:last-child { margin-bottom: 0; }
     footer {
       border-top: 1px solid var(--border);
-      padding: 28px 0 44px;
-      color: var(--muted);
-      font-size: .88rem;
+      padding: 28px 0 46px; color: var(--muted); font-size: .87rem;
     }
-    footer .wrap { display: flex; gap: 16px; flex-wrap: wrap; justify-content: space-between; }
+    footer .wrap { display: flex; gap: 18px; flex-wrap: wrap; justify-content: space-between; }
+    @media (max-width: 940px) {
+      .hero, .themes, .grid-2 { grid-template-columns: 1fr; }
+      .hero { padding-top: 48px; }
+      .modes { grid-template-columns: 1fr; }
+      .features { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 620px) {
+      nav a:not(.keep) { display: none; }
+      .wrap { width: min(100% - 28px, 1180px); }
+      .features { grid-template-columns: 1fr; }
+      .float { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+    }
   </style>
+  <script>
+    (function () {
+      var saved = localStorage.getItem("diskravel-site-theme");
+      var preferred = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+      document.documentElement.dataset.theme = saved || preferred;
+    })();
+  </script>
 </head>
 <body>
   <header class="site">
     <div class="wrap">
-      <div class="brand">Disk<span>ravel</span></div>
+      <a class="brand" href="#top"><span class="brand-mark">◔</span><span>Diskravel</span></a>
       <nav>
+        <a href="#modes">Режимы</a>
         <a href="#features">Возможности</a>
         <a href="#start">Установка</a>
         <a href="#safety">Безопасность</a>
-        <a href="https://github.com/OstKost/diskravel/blob/main/docs/README.md">Документация</a>
-        <a href="https://github.com/OstKost/diskravel">GitHub</a>
+        <a class="keep" href="https://github.com/OstKost/diskravel/blob/main/docs/README.md">Docs</a>
+        <a class="keep" href="https://github.com/OstKost/diskravel">GitHub</a>
+        <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Переключить тему" title="Переключить тему">◐</button>
       </nav>
     </div>
   </header>
 
-  <main>
+  <main id="top">
     <div class="wrap hero">
-      <div class="badge"><span class="dot"></span> Release 1.0 · Windows · macOS · Linux</div>
-      <h1>See the structure<br>behind <span class="accent">your storage.</span></h1>
-      <p class="lead">
-        Diskravel — кроссплатформенный анализатор занятого пространства на Rust.
-        GUI, TUI и CLI на общем ядре показывают, чем на самом деле занят диск, и
-        помогают безопасно освободить место.
-      </p>
-      <div class="actions">
-        <a class="btn primary" href="https://github.com/OstKost/diskravel/releases">Скачать 1.0</a>
-        <a class="btn" href="https://github.com/OstKost/diskravel">Исходный код</a>
-        <a class="btn" href="https://github.com/OstKost/diskravel/blob/main/docs/INSTALLATION.md">Как установить</a>
-      </div>
-      <div class="pills">
-        <span class="pill">Rust 1.85+</span>
-        <span class="pill">MIT OR Apache-2.0</span>
-        <span class="pill">Без телеметрии</span>
-        <span class="pill">Trash по умолчанию</span>
+      <div>
+        <div class="badge"><span class="dot"></span> Release 1.1 · Windows · macOS · Linux</div>
+        <h1>See the structure<br>behind <span class="accent">your storage.</span></h1>
+        <p class="lead">
+          Diskravel — кроссплатформенный анализатор занятого пространства на Rust.
+          Новый GUI показывает диск четырьмя способами: Mosaic, Folders, Radial и Dots.
+          GUI, TUI и CLI работают на общем ядре, а удаление всегда требует явного подтверждения.
+        </p>
+        <div class="actions">
+          <a class="btn primary" href="https://github.com/OstKost/diskravel/releases">Скачать 1.1</a>
+          <a class="btn" href="https://github.com/OstKost/diskravel">Исходный код</a>
+          <a class="btn" href="https://github.com/OstKost/diskravel/blob/main/docs/INSTALLATION.md">Как установить</a>
+        </div>
+        <div class="pills">
+          <span class="pill">Rust 1.85+</span>
+          <span class="pill">MIT OR Apache-2.0</span>
+          <span class="pill">Без телеметрии</span>
+          <span class="pill">Trash по умолчанию</span>
+          <span class="pill">RU / EN</span>
+        </div>
       </div>
       <div class="shot">
-        <img src="images/gui-start.png" alt="Diskravel GUI: стартовый экран с выбором цели и языком RU/EN">
+        <span class="float a"><span class="swatch"></span> Mosaic · glass tiles</span>
+        <img src="images/gui-treemap.png" alt="Diskravel 1.1: режим Mosaic с glass-плитками и панелью выбранного каталога">
+        <span class="float b"><span class="swatch b2"></span> 4 режима сцены</span>
       </div>
     </div>
 
+    <section id="modes">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <div class="kicker">Новая центральная сцена</div>
+            <h2>Четыре взгляда на одно дерево</h2>
+          </div>
+          <p>Переключение режима сохраняет каталог, выделение, отметки, поиск и фильтры. Горячая клавиша — <code>v</code>.</p>
+        </div>
+        <div class="modes">
+          <article class="mode">
+            <img src="images/gui-treemap.png" alt="Mosaic: glass-treemap с зазорами, скруглениями и pill-подписями">
+            <div class="body">
+              <span class="tag">Mosaic</span>
+              <h3>Glass-мозаика</h3>
+              <p>Пропорциональные плитки с зазорами, скруглениями, тонировкой по категории, pill-подписями и glow выбора. Зум, pan и fit сохранены.</p>
+            </div>
+          </article>
+          <article class="mode">
+            <img src="images/gui-folders.png" alt="Folders: крупные карточки папок с мини-treemap внутри">
+            <div class="body">
+              <span class="tag">Folders</span>
+              <h3>Карточки папок</h3>
+              <p>Гибрид treemap и карточек: папка с «язычком», мини-карта детей, размер, число файлов и дата. Hover-glow и мягкие тени.</p>
+            </div>
+          </article>
+          <article class="mode">
+            <img src="images/gui-radial.png" alt="Radial: радиальный sunburst с кольцами глубины и сеткой">
+            <div class="body">
+              <span class="tag">Radial</span>
+              <h3>Радиальный sunburst</h3>
+              <p>Секторы пропорциональны размеру, кольца повторяют глубину папок. Подписи крупнейших секторов и агрегация мелких элементов.</p>
+            </div>
+          </article>
+          <article class="mode">
+            <img src="images/gui-dots.png" alt="Dots: точечная матрица занятого пространства со свечением">
+            <div class="body">
+              <span class="tag">Dots</span>
+              <h3>Dot-matrix</h3>
+              <p>Каждая точка — доля занятого места. Мягкое свечение, кольца и та же навигация: hover, выбор, drill-down и удаление.</p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <div class="kicker">Две темы, одна система</div>
+            <h2>Glass для ночи, neumorphism для дня</h2>
+          </div>
+          <p>Все экраны используют общие design tokens: палитру, радиусы, тени, glow и states.</p>
+        </div>
+        <div class="themes">
+          <div class="shot">
+            <img src="images/gui-treemap-light.png" alt="Diskravel 1.1: Mosaic в светлой неоморфной теме" loading="lazy">
+          </div>
+          <div class="theme-copy">
+            <div class="panel">
+              <h3>Тёмная glass-тема</h3>
+              <p>Полупрозрачные карточки, неоновые акценты, ambient-свечение и градиентный прогресс.</p>
+            </div>
+            <div class="panel">
+              <h3>Светлая neumorphic-тема</h3>
+              <p>Мягкие выпуклые панели, утопленные поля, тёмные pill-табы с цветным underglow.</p>
+            </div>
+            <div class="panel">
+              <h3>Список и сетка папок</h3>
+              <p>Переключение List / Grid (<code>m</code>), папки с «язычком», hover-glow и ленивая отрисовка 1000+ карточек.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section id="features">
       <div class="wrap">
-        <h2>Один движок — три интерфейса</h2>
-        <div class="grid">
+        <div class="section-head">
+          <div>
+            <div class="kicker">Один движок</div>
+            <h2>Три интерфейса, общее ядро</h2>
+          </div>
+        </div>
+        <div class="features">
           <article class="card">
             <h3>Desktop GUI</h3>
-            <p>Tauri 2 и Canvas: treemap с зумом и pan, breadcrumbs, поиск, фильтры, тёмная/светлая темы и RU/EN.</p>
+            <p>Tauri 2 + Canvas: Mosaic, Folders, Radial, Dots, List/Grid, зум и pan, breadcrumbs, поиск, фильтры, RU/EN и экспорт.</p>
           </article>
           <article class="card">
             <h3>TUI</h3>
-            <p>Ratatui: навигация по дереву, сортировка, отметки, Unicode/ASCII treemap и неинтерактивный <code>--plain</code>.</p>
+            <p>Ratatui: дерево, сортировка, отметки, Unicode/ASCII treemap, отмена и <code>--plain</code> для CI/SSH.</p>
           </article>
           <article class="card">
             <h3>CLI</h3>
-            <p><code>scan</code>, <code>top</code>, <code>export</code>, <code>delete</code>, <code>cleanup</code>, <code>snapshot</code> — для скриптов и CI.</p>
+            <p><code>scan</code>, <code>top</code>, <code>export</code>, <code>delete</code>, <code>cleanup</code>, <code>snapshot</code> — для скриптов и пайплайнов.</p>
           </article>
           <article class="card">
-            <h3>Сканер</h3>
-            <p>Параллельный обход, отмена с частичными результатами, дедупликация жёстких ссылок и безопасная обработка symlink.</p>
+            <h3>Параллельный сканер</h3>
+            <p>Отмена с частичными результатами, дедупликация жёстких ссылок, symlink/reparse points без циклов и падений.</p>
           </article>
           <article class="card">
             <h3>Cleanup-профили</h3>
-            <p><code>developer</code>, <code>downloads</code>, <code>media</code>, <code>system-safe</code>: node_modules, target, кэши, архивы, крупные медиа.</p>
+            <p><code>developer</code>, <code>downloads</code>, <code>media</code>, <code>system-safe</code>: node_modules, target, кэши, архивы и крупные медиа.</p>
           </article>
           <article class="card">
-            <h3>Снапшоты</h3>
+            <h3>Снапшоты и diff</h3>
             <p>JSON-слепок диска и <code>snapshot diff</code>: что появилось, исчезло, выросло или уменьшилось.</p>
           </article>
         </div>
@@ -234,35 +421,38 @@
 
     <section id="start">
       <div class="wrap">
-        <h2>Быстрый старт</h2>
-        <div class="terminal">
-          <div class="bar"><i></i><i></i><i></i></div>
-          <pre><span class="c"># сканировать каталог и показать 10 крупнейших файлов</span>
+        <div class="grid-2">
+          <div>
+            <div class="kicker">Быстрый старт</div>
+            <h2 style="margin-bottom:16px">От установки до первого скана</h2>
+            <div class="terminal">
+              <div class="bar"><i></i><i></i><i></i></div>
+              <pre><span class="c"># сканировать каталог и показать 10 крупнейших файлов</span>
 diskravel scan ~/Projects -n 10
 
 <span class="c"># интерактивный TUI</span>
 diskravel-tui ~/Projects
 
-<span class="c"># проверить, что будет удалено, ничего не трогая</span>
+<span class="c"># проверить удаление, ничего не трогая</span>
 diskravel delete ~/Downloads/old.iso --dry-run
 
 <span class="c"># найти артефакты сборки</span>
 diskravel cleanup ~/Projects --profile developer</pre>
-        </div>
-      </div>
-    </section>
-
-    <section id="safety">
-      <div class="wrap">
-        <h2>Безопасность по умолчанию</h2>
-        <div class="safety">
-          <p><strong>Анализ всегда безопасен. Удаление всегда явно подтверждается.</strong></p>
-          <p>
-            Корзина ОС используется по умолчанию; permanent delete — отдельный
-            режим. Системные каталоги блокируются, symlink не разыменовываются,
-            каждая операция пишется в JSONL-журнал, а удаление больше 10 GiB
-            требует ввести фразу <code>delete permanently</code>.
-          </p>
+            </div>
+          </div>
+          <div id="safety">
+            <div class="kicker">Безопасность по умолчанию</div>
+            <h2 style="margin-bottom:16px">Анализ безопасен. Удаление подтверждается.</h2>
+            <div class="safety">
+              <p><strong>Trash ОС по умолчанию. Permanent delete — отдельный режим.</strong></p>
+              <p>Системные каталоги блокируются, symlink не разыменовываются, каждая операция пишется в JSONL-журнал.</p>
+              <p>Удаление больше 10 GiB требует ввести фразу <code>delete permanently</code>.</p>
+            </div>
+            <div class="actions">
+              <a class="btn" href="https://github.com/OstKost/diskravel/blob/main/docs/SECURITY-REVIEW.md">Security review</a>
+              <a class="btn" href="https://github.com/OstKost/diskravel/blob/main/docs/RELEASE.md">Release process</a>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -272,11 +462,29 @@ diskravel cleanup ~/Projects --profile developer</pre>
     <div class="wrap">
       <span>© 2026 Diskravel contributors · MIT OR Apache-2.0</span>
       <span>
-        <a href="https://github.com/OstKost/diskravel/blob/main/docs/RELEASE.md">Release process</a> ·
-        <a href="https://github.com/OstKost/diskravel/blob/main/docs/SECURITY-REVIEW.md">Security review</a> ·
-        <a href="https://github.com/OstKost/diskravel/blob/main/docs/FAQ.md">FAQ</a>
+        <a href="https://github.com/OstKost/diskravel/blob/main/CHANGELOG.md">Changelog 1.1.0</a> ·
+        <a href="https://github.com/OstKost/diskravel/blob/main/docs/FAQ.md">FAQ</a> ·
+        <a href="https://github.com/OstKost/diskravel">GitHub</a>
       </span>
     </div>
   </footer>
+
+  <script>
+    (function () {
+      var button = document.getElementById("theme-toggle");
+      function current() {
+        return document.documentElement.dataset.theme === "light" ? "light" : "dark";
+      }
+      function apply(theme) {
+        document.documentElement.dataset.theme = theme;
+        localStorage.setItem("diskravel-site-theme", theme);
+        button.textContent = theme === "light" ? "☀" : "◐";
+      }
+      button.textContent = current() === "light" ? "☀" : "◐";
+      button.addEventListener("click", function () {
+        apply(current() === "dark" ? "light" : "dark");
+      });
+    })();
+  </script>
 </body>
 </html>

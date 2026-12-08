@@ -55,7 +55,7 @@ xattr -d com.apple.quarantine /usr/local/bin/diskravel
 ### Windows: SmartScreen блокирует `.exe`
 
 Нажмите **More info → Run anyway** или соберите бинарник самостоятельно.
-Релизы 1.0 подписываются Authenticode при наличии сертификата; наличие подписи
+Релизы 1.1 подписываются Authenticode при наличии сертификата; наличие подписи
 проверяется командой `Get-AuthenticodeSignature .\diskravel.exe`.
 
 ### GUI открывается пустым окном
