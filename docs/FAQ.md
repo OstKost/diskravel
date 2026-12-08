@@ -43,7 +43,8 @@ Tauri 2 и рассчитан на 4.1. Обновите дистрибутив 
 
 ### macOS: «diskravel cannot be opened because the developer cannot be verified»
 
-Сборки alpha не подписаны. Снимите quarantine:
+Сборка подписана, если релиз собран с сертификатом Developer ID. Для
+неподписанного архива снимите quarantine:
 
 ```bash
 xattr -d com.apple.quarantine /usr/local/bin/diskravel
@@ -54,7 +55,8 @@ xattr -d com.apple.quarantine /usr/local/bin/diskravel
 ### Windows: SmartScreen блокирует `.exe`
 
 Нажмите **More info → Run anyway** или соберите бинарник самостоятельно.
-Подписанные сборки появятся в релизе 1.0.
+Релизы 1.0 подписываются Authenticode при наличии сертификата; наличие подписи
+проверяется командой `Get-AuthenticodeSignature .\diskravel.exe`.
 
 ### GUI открывается пустым окном
 
@@ -237,7 +239,7 @@ preview и снапшот, затем выполняйте удаление то
 
 ### Совместимы ли снапшоты между версиями?
 
-Внутри `0.1.x` — да. Формат содержит `tool` и `version`; при несовместимом
+Внутри `1.x` — да. Формат содержит `tool` и `version`; при несовместимом
 изменении схема версионируется. Читайте снапшот той же или более новой версией
 Diskravel.
 

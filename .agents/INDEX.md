@@ -41,8 +41,9 @@ TASKS/KANBAN.md        # KANBAN board для задач MVP
 
 ## 📋 Быстрый старт
 
-**Текущая фаза:** Etap 5 (developer cleanup, снапшоты/diff), документация и
-локализация завершены; следующий — Etap 6 (Release 1.0).
+**Текущая фаза:** Release 1.0 завершён (версия `1.0.0`): релизные артефакты с
+SHA-256 и опциональной подписью, security review удаления, perf-smoke и
+landing page. Следующий — пост-1.0 (автообновление, дубликаты, MFT).
 
 **Что готово:** сканер, `diskravel` CLI, `diskravel-tui`, `diskravel-gui`
 (Tauri + Canvas, RU/EN), отчёты, gates/trash/permanent delete с журналом,

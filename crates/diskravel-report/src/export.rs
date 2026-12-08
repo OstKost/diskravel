@@ -393,7 +393,7 @@ mod tests {
     fn sample_report() -> Report {
         Report {
             tool: "diskravel",
-            version: "0.1.0",
+            version: "1.0.0",
             generated_at_unix: 1_700_000_000,
             source_paths: vec!["/tmp/with \"quotes\", comma".to_string()],
             elapsed_ms: 1234,

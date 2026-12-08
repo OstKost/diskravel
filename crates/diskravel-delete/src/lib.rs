@@ -411,10 +411,15 @@ fn append_journal(path: &Path, plan: &DeletePlan, results: &[TargetOutcome]) -> 
         "targets": plan.targets.iter().map(|target| &target.path).collect::<Vec<_>>(),
         "results": results,
     });
-    let mut file = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)?;
+    let mut options = fs::OpenOptions::new();
+    options.create(true).append(true);
+    // The journal records user paths; keep it private to the current user.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
     serde_json::to_writer(&mut file, &record)?;
     file.write_all(b"\n")
 }
@@ -538,23 +543,72 @@ fn is_shallow(path: &Path) -> bool {
 
 /// Returns a reason when `path` is protected by the system-path gate.
 ///
-/// Comparison uses the lexically normalised absolute path, so symlinks are not
-/// resolved: deleting a link that points at `/usr` removes only the link.
+/// The gate works in two passes:
+///
+/// 1. the lexically normalised absolute path is compared with the blocklist;
+/// 2. the target's **parent** is canonicalised so a symlinked ancestor cannot
+///    smuggle a protected path past the lexical check (`~/sys -> /usr` makes
+///    `~/sys/bin` resolve to `/usr/bin`).
+///
+/// The final component is intentionally left unresolved: deleting a symlink
+/// removes only the link, while its target is untouched.
 pub fn protected_reason(path: &Path) -> Option<String> {
     let path = normalize(path);
+    if let Some(reason) = lexical_protected_reason(&path) {
+        return Some(reason);
+    }
+    if let Some(resolved) = resolve_parent(&path) {
+        if resolved != path {
+            return lexical_protected_reason(&resolved);
+        }
+    }
+    None
+}
+
+fn lexical_protected_reason(path: &Path) -> Option<String> {
     for (root, reason) in protected_roots() {
-        let exact = same_path(&path, &root);
-        let inside = !is_root(&root) && is_inside(&path, &root);
+        let exact = same_path(path, &root);
+        let inside = !is_root(&root) && is_inside(path, &root);
         if exact || inside {
             return Some(reason.to_string());
         }
     }
     if let Some(home) = dirs::home_dir() {
-        if same_path(&normalize(&home), &path) {
+        if same_path(&normalize(&home), path) {
             return Some("the user's home directory itself".to_string());
         }
     }
     None
+}
+
+/// Canonicalises the parent directory and re-attaches the final component.
+///
+/// Returns `None` when the parent does not exist or cannot be inspected; the
+/// lexical pass has already run in that case.
+fn resolve_parent(path: &Path) -> Option<PathBuf> {
+    let parent = path.parent()?;
+    let name = path.file_name()?;
+    let canonical = fs::canonicalize(parent).ok()?;
+    Some(strip_verbatim(canonical).join(name))
+}
+
+/// `fs::canonicalize` returns a verbatim `\\?\` path on Windows; strip it so
+/// the result compares with the blocklist entries.
+#[cfg(windows)]
+fn strip_verbatim(path: PathBuf) -> PathBuf {
+    let text = path.to_string_lossy();
+    if let Some(rest) = text.strip_prefix(r"\\?\") {
+        if let Some(unc) = rest.strip_prefix(r"UNC\") {
+            return PathBuf::from(format!(r"\\{unc}"));
+        }
+        return PathBuf::from(rest);
+    }
+    path
+}
+
+#[cfg(not(windows))]
+fn strip_verbatim(path: PathBuf) -> PathBuf {
+    path
 }
 
 fn is_root(path: &Path) -> bool {
@@ -842,5 +896,50 @@ mod tests {
         .unwrap();
         assert!(!link.exists());
         assert!(temp.path().join("big.bin").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn journal_is_private_to_the_user() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let temp = fixture();
+        let journal = temp.path().join("journal.jsonl");
+        let target = temp.path().join("big.bin");
+        let plan = DeletePlan::build([&target], DeleteMode::Permanent);
+        execute(
+            &plan,
+            &DeleteRequest {
+                journal: Some(journal.clone()),
+                ..DeleteRequest::default()
+            },
+        )
+        .unwrap();
+        let mode = fs::metadata(&journal).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_parent_cannot_bypass_the_blocklist() {
+        use std::os::unix::fs::symlink;
+
+        let temp = fixture();
+        let link = temp.path().join("sys");
+        symlink("/usr", &link).unwrap();
+
+        // `..\sys\bin` resolves to a protected directory through the link.
+        assert!(protected_reason(&link.join("bin")).is_some());
+        // The link itself stays deletable: only the link is removed.
+        assert!(protected_reason(&link).is_none());
+    }
+
+    #[test]
+    fn parent_traversal_is_normalised_before_the_gate() {
+        let temp = fixture();
+        let escaped = temp.path().join("sub").join("..").join("big.bin");
+        assert_eq!(protected_reason(&escaped), None);
+        // The normalised path no longer contains `..` and points at the file.
+        assert_eq!(normalize(&escaped), normalize(&temp.path().join("big.bin")));
     }
 }

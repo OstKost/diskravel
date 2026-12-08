@@ -43,5 +43,10 @@ preview и безопасным `--delete`; JSON-снапшоты и `snapshot d
 `docs/API.md`, `docs/FAQ.md`, `docs/README.md`; GUI полностью локализован
 RU/EN (`apps/gui/dist/locales/*.json`, переключатель RU/EN). Задачи: 18, 19.
 
-**Следующий этап:** Etap 6 — Release 1.0 (подписанные сборки, security review
-удаления, performance/stability testing).
+**Etap 6 — Release 1.0 завершён.** Версия workspace `1.0.0`; release job
+собирает архивы с SHA-256 и опциональным codesign/signtool, добавлены
+`docs/RELEASE.md`, `docs/SECURITY-REVIEW.md`, `scripts/perf-smoke.sh` и landing
+page `docs/index.html`. Задачи: 22, 23, 24.
+
+**Следующий этап:** пост-1.0 — автообновление, NTFS MFT, поиск дубликатов по
+хешу, расширение покрытия и мониторинг обратной связи.

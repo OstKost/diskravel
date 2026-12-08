@@ -23,13 +23,13 @@ assert_eq!(preview.results[0].status, diskravel_delete::OutcomeStatus::WouldDele
 
 | Gate | Implementation |
 |---|---|
-| System-path blocklist | `/`, `/usr`, `/bin`, `/sbin`, `/etc`, `/proc`, `/sys`, `/dev`, `/boot`, `/System`, `C:\Windows`, `C:\Program Files`, drive roots |
+| System-path blocklist | `/`, `/usr`, `/bin`, `/sbin`, `/etc`, `/proc`, `/sys`, `/dev`, `/boot`, `/System`, `C:\Windows`, `C:\Program Files`, drive roots; the parent is also canonicalised so a symlinked ancestor cannot bypass the list |
 | Home protection | deleting the home directory itself is refused; its contents are allowed |
 | Confirmation | every executable plan has `requires_confirmation = true`; the UI always asks |
 | Phrase gate | permanent deletion of `>= 10 GiB` requires `delete permanently` |
 | Dry run | `DeleteRequest::dry_run` returns `WouldDelete` results without I/O |
 | Symlinks | inspected with `symlink_metadata` and removed as links, never followed |
-| Journal | non-dry runs append a JSON line to `delete-journal.jsonl` |
+| Journal | non-dry runs append a JSON line to `delete-journal.jsonl` (mode `0600` on Unix) |
 
 Trash is the default and uses the [`trash`](https://crates.io/crates/trash)
 crate (Recycle Bin on Windows, Trash on macOS, freedesktop trash on Linux).

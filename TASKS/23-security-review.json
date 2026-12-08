@@ -1,0 +1,22 @@
+{
+  "title": "Delete security review",
+  "priority": "P0",
+  "status": "done",
+  "description": "Провести security review операций удаления: blocklist, symlink, TOCTOU, подтверждения, журнал. Устранить найденные обходы и закрепить тестами.",
+  "tasks": [
+    "Аудит protected_reason, normalize, execute, remove_permanently",
+    "Закрыть обход blocklist через symlink в родительском каталоге",
+    "Канонизация родителя без разыменования самого target",
+    "Добавить регрессионные тесты (symlink ancestor, `..`)",
+    "docs/SECURITY-REVIEW.md: модель угроз, находки, остаточные риски"
+  ],
+  "acceptance_criteria": [
+    "Удаление `/usr`, `/etc`, `/System`, `C:\\Windows` и их потомков блокируется",
+    "Symlink в родительском пути не обходит blocklist",
+    "Сам symlink остаётся удаляемым и не разыменовывается",
+    "Каждое исправление покрыто тестом",
+    "Остаточные риски и рекомендации задокументированы"
+  ],
+  "estimated_hours": 8,
+  "created_at": "2026-12-08"
+}

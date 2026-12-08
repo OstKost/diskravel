@@ -52,8 +52,9 @@
 
 - Быстрый режим NTFS MFT, дубликаты по хешу, HTML-дашборды.
 
-Текущая версия — **alpha (0.1.0)**. Сканер, CLI, TUI, GUI и безопасное
-удаление уже работают; анализ и preview не изменяют файловую систему.
+Текущая версия — **1.0.0**. Сканер, CLI, TUI, GUI, безопасное удаление,
+cleanup и снапшоты готовы к повседневному использованию; анализ и preview не
+изменяют файловую систему, а удаление всегда требует подтверждения.
 
 ## Быстрый старт
 
@@ -82,6 +83,8 @@ cargo run -p diskravel-gui
 
 Готовые бинарники для трёх ОС публикуются в
 [Releases](https://github.com/OstKost/diskravel/releases) при push тега `v*`.
+Каждый архив сопровождается `SHA256SUMS`; подпись macOS/Windows включается при
+наличии сертификатов в CI ([docs/RELEASE.md](docs/RELEASE.md)).
 
 ### Первый запуск
 
@@ -327,8 +330,11 @@ cargo doc --workspace --no-deps
 ```
 
 - CI прогоняет эти проверки на Ubuntu, macOS и Windows.
-- В репозитории **125 тестов**: unit-, integration- и doc-тесты, включая
-  профили очистки, снапшоты и паритет RU/EN-локалей.
+- В репозитории **128 тестов**: unit-, integration- и doc-тесты, включая
+  профили очистки, снапшоты, паритет RU/EN-локалей и security-регрессии
+  удаления.
+- Release-проверка: `scripts/perf-smoke.sh` (scan/top/export/snapshot/cleanup
+  с порогами по времени и валидацией JSON).
 - Демо сканера и отмены:
 
 ```bash
@@ -350,7 +356,7 @@ cargo run -p diskravel-scanner --example cancel -- ~/Projects --delay-ms 100
 | 3 | Desktop GUI (Tauri): treemap, навигация, поиск, фильтры, темы | ✅ |
 | 4 | Безопасное удаление: корзина, gates, журнал | ✅ |
 | 5 | Developer cleanup, снапшоты и diff | ✅ |
-| 6 | Release 1.0: подписанные сборки, автообновления | ⏳ |
+| 6 | Release 1.0: подписанные сборки, контрольные суммы, landing page, бета | ✅ |
 
 Подробный план продукта — в [`.docs/PRD.md`](.docs/PRD.md), текущий канбан —
 в [`TASKS/KANBAN.md`](TASKS/KANBAN.md).
@@ -381,9 +387,12 @@ cargo run -p diskravel-scanner --example cancel -- ~/Projects --delay-ms 100
 | Документ | Содержание |
 |---|---|
 | [`docs/README.md`](docs/README.md) | Индекс документации |
+| [`docs/index.html`](docs/index.html) | Landing page (GitHub Pages) |
 | [`docs/INSTALLATION.md`](docs/INSTALLATION.md) | Установка на Windows/macOS/Linux, сборка, обновление |
 | [`docs/API.md`](docs/API.md) | Rust API, CLI, JSON-схемы, Tauri-команды |
 | [`docs/FAQ.md`](docs/FAQ.md) | FAQ и troubleshooting |
+| [`docs/RELEASE.md`](docs/RELEASE.md) | Чек-лист релиза, подписание, perf-методика, бета |
+| [`docs/SECURITY-REVIEW.md`](docs/SECURITY-REVIEW.md) | Аудит операций удаления и остаточные риски |
 | [`.docs/PRD.md`](.docs/PRD.md) | Product Requirements Document |
 | [`.agents/overview.md`](.agents/overview.md) | Обзор продукта |
 | [`.agents/architecture.md`](.agents/architecture.md) | Архитектура и агенты |

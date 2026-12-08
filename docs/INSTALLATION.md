@@ -8,8 +8,8 @@ Diskravel распространяется как набор из трёх ис�
 | `diskravel-tui` | интерактивный терминальный интерфейс |
 | `diskravel-gui` | desktop-приложение на Tauri 2 |
 
-Текущая версия — **0.1.0 alpha**. Анализ и preview никогда не изменяют
-файловую систему; удаление всегда требует явного подтверждения.
+Текущая версия — **1.0.0**. Анализ и preview никогда не изменяют файловую
+систему; удаление всегда требует явного подтверждения.
 
 ## 1. Требования
 
@@ -31,7 +31,14 @@ TUI и CLI не требуют графических библиотек. Для
    - `diskravel-Linux.tar.gz`
    - `diskravel-macOS.tar.gz`
    - `diskravel-Windows.zip`
-3. Распакуйте архив и положите бинарники в каталог из `PATH`.
+3. Проверьте контрольную сумму из `diskravel-<OS>-SHA256SUMS.txt`:
+
+   ```bash
+   sha256sum -c diskravel-Linux-SHA256SUMS.txt   # Linux
+   shasum -a 256 -c diskravel-macOS-SHA256SUMS.txt  # macOS
+   ```
+
+4. Распакуйте архив и положите бинарники в каталог из `PATH`.
 
 ### macOS
 
@@ -40,8 +47,8 @@ tar -xzf diskravel-macOS.tar.gz
 sudo install -m 0755 diskravel diskravel-tui diskravel-gui /usr/local/bin/
 ```
 
-Сборки alpha-версии не подписаны и не нотаризованы Apple. Если Gatekeeper
-блокирует запуск, разрешите файл явно:
+Сборки 1.0 подписываются Developer ID, если в CI задан сертификат
+(`docs/RELEASE.md`). Если Gatekeeper блокирует запуск, разрешите файл явно:
 
 ```bash
 xattr -d com.apple.quarantine /usr/local/bin/diskravel
@@ -246,7 +253,7 @@ git pull --ff-only
 cargo build --release
 ```
 
-Снапшоты и JSON-отчёты формата `0.1.x` совместимы внутри минорной версии.
+Снапшоты и JSON-отчёты формата `1.x` совместимы внутри минорной версии.
 Формат снапшота содержит версию и поле `tool`; при несовместимом изменении
 версия будет увеличена.
 

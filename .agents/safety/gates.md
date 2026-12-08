@@ -135,13 +135,15 @@ Gates реализованы в `crates/diskravel-delete`:
 - `protected_reason()` — лексически нормализует путь и блокирует корень ФС,
   `/System`, `/usr`, `/bin`, `/sbin`, `/etc`, `/proc`, `/sys`, `/dev`, `/boot`,
   `C:\Windows`, `C:\Program Files`, `C:\ProgramData`, корни дисков и home целиком;
+  затем канонизирует **родителя** цели, чтобы symlink в родительском каталоге не
+  обходил blocklist (сам symlink при этом остаётся удаляемым без разыменования);
 - `DeletePlan::requires_confirmation` — подтверждение требуется для любого
   исполнимого плана; UI всегда показывает путь, размер, файлы и риск;
 - `DeletePlan::phrase_for()` — фраза `delete permanently` для permanent
   удаления `>= 10 GiB` (порог `PHRASE_BYTES`);
 - `DeleteRequest::dry_run` — preview без I/O;
 - `execute()` — повторно проверяет gates перед каждым путём, не разыменовывает
-  symlink и пишет JSONL-журнал;
+  symlink и пишет JSONL-журнал (на Unix с правами `0600`);
 - `--dry-run`, `--yes`, `--confirm` в CLI; `d`/`D`/`x` в TUI; модальное окно в GUI.
 
 **Status**: `Implemented` | **Last updated**: 2026-12-08

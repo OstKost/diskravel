@@ -59,6 +59,9 @@
 | 19 | ui-design.json | UI Design System + тёмная/светлая темы + локализация RU/EN | P1 | 24ч |
 | 20 | cleanup.json | Профили developer/downloads/media/system-safe и `diskravel cleanup` | P1 | 16ч |
 | 21 | snapshots.json | JSON-снапшоты диска и сравнение `snapshot diff` | P1 | 16ч |
+| 22 | release-1.0.json | Release 1.0: версия, подписанные сборки, SHA-256, landing page, бета | P0 | 16ч |
+| 23 | security-review.json | Security review удаления: symlink-родитель, журнал, регрессии | P0 | 8ч |
+| 24 | perf-stability.json | `scripts/perf-smoke.sh` и пороги производительности/стабильности | P1 | 8ч |
 
 ---
 
@@ -66,8 +69,8 @@
 
 | Критерий | Цель | Текущее значение |
 |----------|------|------------------|
-| Задач MVP выполнено | 21 | 21 |
-| Unit/Integration тестов | — | 125 (16 core + 12 fs + 22 scanner + 16 report + 11 delete + 12 cleanup + 17 CLI + 13 TUI + 6 GUI) |
+| Задач MVP выполнено | 24 | 24 |
+| Unit/Integration тестов | — | 128 (16 core + 12 fs + 22 scanner + 16 report + 14 delete + 12 cleanup + 17 CLI + 13 TUI + 6 GUI) |
 | Clippy warnings | 0 | 0 (workspace, all targets, macOS/Linux/Windows CI) |
 | Скорость обхода (39 740 файлов) | — | ~0.11 с, 680 MiB (`cargo run --example scan`) |
 | Задержка отмены | <100 мс | ~2 мс на 8 881 файлах (`cargo run --example cancel`) |
@@ -77,6 +80,8 @@
 | Безопасное удаление | gates + журнал | Trash/permanent, dry-run, blocklist, фраза >10 GiB, JSONL |
 | Developer cleanup | 4 профиля | `developer`, `downloads`, `media`, `system-safe`; preview + `--delete` |
 | Снапшоты | save/diff | JSON, `--dirs-only`, `--min-delta`, top-N изменений |
+| Релизные артефакты | три ОС | Архивы, `SHA256SUMS`, опциональные codesign/signtool |
+| Perf/stability | пороги | `scripts/perf-smoke.sh`: scan/top/export/snapshot/cleanup |
 
 ---
 
@@ -137,11 +142,12 @@
 - ✅ Сравнение снапшотов, diff
 
 ### Этап 6: Release 1.0 — 2 недели
-- Собрать и подписать релизы
-- Performance/stability testing
-- Security review операций удаления
-- Documentation + landing page
-- Closed beta
+- ✅ Версия 1.0.0, CHANGELOG и release notes
+- ✅ Собрать и подписать релизы (codesign/signtool через secrets), SHA-256
+- ✅ Performance/stability testing (`scripts/perf-smoke.sh`)
+- ✅ Security review операций удаления (`docs/SECURITY-REVIEW.md`)
+- ✅ Documentation + landing page (`docs/index.html`, GitHub Pages)
+- ✅ Closed beta: план и критерии выхода (`docs/RELEASE.md`)
 
 ---
 

@@ -7,6 +7,9 @@
 | [INSTALLATION.md](INSTALLATION.md) | пользователи и разработчики | установка на Windows/macOS/Linux, сборка, GUI-зависимости, обновление и удаление |
 | [API.md](API.md) | разработчики интеграций | Rust API, CLI, JSON-схемы отчётов/удаления/очистки/снапшотов, Tauri-команды |
 | [FAQ.md](FAQ.md) | все | troubleshooting: права, WebKit, TUI, удаление, cleanup, снапшоты |
+| [RELEASE.md](RELEASE.md) | мейнтейнеры | чек-лист релиза, подписание, perf-методика, закрытая бета |
+| [SECURITY-REVIEW.md](SECURITY-REVIEW.md) | безопасность | модель угроз и аудит операций удаления |
+| [index.html](index.html) | все | landing page для GitHub Pages |
 | [PRD](../.docs/PRD.md) | продукт | требования F-01..F-15 |
 | [KANBAN](../TASKS/KANBAN.md) | команда | статусы задач и этапов |
 | [CONTRIBUTING](../CONTRIBUTING.md) | контрибьюторы | процесс PR, стиль, тесты |

@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Diskravel — see the structure behind your storage</title>
+  <meta name="description" content="Diskravel — кроссплатформенный анализатор диска на Rust: GUI, TUI и CLI на общем ядре. Анализ безопасен, удаление подтверждается.">
+  <link rel="icon" href="images/gui-start.png">
+  <style>
+    :root {
+      color-scheme: dark light;
+      --bg: #0e1116;
+      --surface: #161b22;
+      --surface-2: #1f2630;
+      --text: #e6edf3;
+      --muted: #9aa7b4;
+      --accent: #4cc2ff;
+      --accent-2: #7ee787;
+      --border: #2a3441;
+      --shadow: 0 18px 50px rgba(0, 0, 0, .35);
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f6f8fa;
+        --surface: #ffffff;
+        --surface-2: #eef2f6;
+        --text: #1f2328;
+        --muted: #59636e;
+        --accent: #0969da;
+        --accent-2: #1a7f37;
+        --border: #d0d7de;
+        --shadow: 0 18px 50px rgba(31, 35, 40, .12);
+      }
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, sans-serif;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code {
+      font: .9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      background: var(--surface-2);
+      padding: .15em .4em;
+      border-radius: 6px;
+    }
+    .wrap { width: min(1080px, calc(100% - 40px)); margin: 0 auto; }
+    header.site {
+      border-bottom: 1px solid var(--border);
+      background: color-mix(in srgb, var(--bg) 88%, transparent);
+      position: sticky;
+      top: 0;
+      backdrop-filter: blur(10px);
+      z-index: 10;
+    }
+    header.site .wrap {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      padding: 14px 0;
+    }
+    .brand { font-weight: 700; font-size: 1.15rem; letter-spacing: .3px; }
+    .brand span { color: var(--accent); }
+    nav { margin-left: auto; display: flex; gap: 18px; flex-wrap: wrap; }
+    nav a { color: var(--muted); font-size: .92rem; }
+    nav a:hover { color: var(--text); text-decoration: none; }
+    .hero { padding: 72px 0 40px; display: grid; gap: 28px; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      width: fit-content;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: .82rem;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent-2); }
+    h1 { font-size: clamp(2.1rem, 5vw, 3.5rem); line-height: 1.08; margin: 0; letter-spacing: -.02em; }
+    h1 .accent { color: var(--accent); }
+    .lead { font-size: clamp(1.05rem, 2vw, 1.28rem); color: var(--muted); max-width: 760px; margin: 0; }
+    .actions { display: flex; gap: 12px; flex-wrap: wrap; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 11px 18px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-weight: 600;
+      font-size: .95rem;
+    }
+    .btn:hover { text-decoration: none; border-color: var(--accent); }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #04121c; }
+    @media (prefers-color-scheme: light) { .btn.primary { color: #fff; } }
+    .shot {
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: var(--shadow);
+      background: var(--surface);
+    }
+    .shot img { display: block; width: 100%; height: auto; }
+    section { padding: 44px 0; }
+    h2 { font-size: clamp(1.35rem, 2.4vw, 1.9rem); margin: 0 0 20px; letter-spacing: -.01em; }
+    .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+    }
+    .card h3 { margin: 0 0 8px; font-size: 1.02rem; }
+    .card p { margin: 0; color: var(--muted); font-size: .93rem; }
+    .terminal {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+    .terminal .bar {
+      display: flex; gap: 7px; padding: 11px 14px;
+      border-bottom: 1px solid var(--border); background: var(--surface-2);
+    }
+    .terminal .bar i { width: 11px; height: 11px; border-radius: 50%; background: var(--muted); opacity: .5; }
+    pre {
+      margin: 0; padding: 20px; overflow-x: auto;
+      font: .88rem/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: var(--text);
+    }
+    pre .c { color: var(--muted); }
+    pre .g { color: var(--accent-2); }
+    .pills { display: flex; gap: 8px; flex-wrap: wrap; }
+    .pill {
+      font-size: .82rem; color: var(--muted);
+      border: 1px solid var(--border); background: var(--surface);
+      border-radius: 999px; padding: 5px 12px;
+    }
+    .safety {
+      border-left: 3px solid var(--accent-2);
+      background: var(--surface);
+      border-radius: 0 14px 14px 0;
+      padding: 18px 22px;
+      color: var(--muted);
+    }
+    .safety strong { color: var(--text); }
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 28px 0 44px;
+      color: var(--muted);
+      font-size: .88rem;
+    }
+    footer .wrap { display: flex; gap: 16px; flex-wrap: wrap; justify-content: space-between; }
+  </style>
+</head>
+<body>
+  <header class="site">
+    <div class="wrap">
+      <div class="brand">Disk<span>ravel</span></div>
+      <nav>
+        <a href="#features">Возможности</a>
+        <a href="#start">Установка</a>
+        <a href="#safety">Безопасность</a>
+        <a href="https://github.com/OstKost/diskravel/blob/main/docs/README.md">Документация</a>
+        <a href="https://github.com/OstKost/diskravel">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="wrap hero">
+      <div class="badge"><span class="dot"></span> Release 1.0 · Windows · macOS · Linux</div>
+      <h1>See the structure<br>behind <span class="accent">your storage.</span></h1>
+      <p class="lead">
+        Diskravel — кроссплатформенный анализатор занятого пространства на Rust.
+        GUI, TUI и CLI на общем ядре показывают, чем на самом деле занят диск, и
+        помогают безопасно освободить место.
+      </p>
+      <div class="actions">
+        <a class="btn primary" href="https://github.com/OstKost/diskravel/releases">Скачать 1.0</a>
+        <a class="btn" href="https://github.com/OstKost/diskravel">Исходный код</a>
+        <a class="btn" href="https://github.com/OstKost/diskravel/blob/main/docs/INSTALLATION.md">Как установить</a>
+      </div>
+      <div class="pills">
+        <span class="pill">Rust 1.85+</span>
+        <span class="pill">MIT OR Apache-2.0</span>
+        <span class="pill">Без телеметрии</span>
+        <span class="pill">Trash по умолчанию</span>
+      </div>
+      <div class="shot">
+        <img src="images/gui-start.png" alt="Diskravel GUI: стартовый экран с выбором цели и языком RU/EN">
+      </div>
+    </div>
+
+    <section id="features">
+      <div class="wrap">
+        <h2>Один движок — три интерфейса</h2>
+        <div class="grid">
+          <article class="card">
+            <h3>Desktop GUI</h3>
+            <p>Tauri 2 и Canvas: treemap с зумом и pan, breadcrumbs, поиск, фильтры, тёмная/светлая темы и RU/EN.</p>
+          </article>
+          <article class="card">
+            <h3>TUI</h3>
+            <p>Ratatui: навигация по дереву, сортировка, отметки, Unicode/ASCII treemap и неинтерактивный <code>--plain</code>.</p>
+          </article>
+          <article class="card">
+            <h3>CLI</h3>
+            <p><code>scan</code>, <code>top</code>, <code>export</code>, <code>delete</code>, <code>cleanup</code>, <code>snapshot</code> — для скриптов и CI.</p>
+          </article>
+          <article class="card">
+            <h3>Сканер</h3>
+            <p>Параллельный обход, отмена с частичными результатами, дедупликация жёстких ссылок и безопасная обработка symlink.</p>
+          </article>
+          <article class="card">
+            <h3>Cleanup-профили</h3>
+            <p><code>developer</code>, <code>downloads</code>, <code>media</code>, <code>system-safe</code>: node_modules, target, кэши, архивы, крупные медиа.</p>
+          </article>
+          <article class="card">
+            <h3>Снапшоты</h3>
+            <p>JSON-слепок диска и <code>snapshot diff</code>: что появилось, исчезло, выросло или уменьшилось.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="start">
+      <div class="wrap">
+        <h2>Быстрый старт</h2>
+        <div class="terminal">
+          <div class="bar"><i></i><i></i><i></i></div>
+          <pre><span class="c"># сканировать каталог и показать 10 крупнейших файлов</span>
+diskravel scan ~/Projects -n 10
+
+<span class="c"># интерактивный TUI</span>
+diskravel-tui ~/Projects
+
+<span class="c"># проверить, что будет удалено, ничего не трогая</span>
+diskravel delete ~/Downloads/old.iso --dry-run
+
+<span class="c"># найти артефакты сборки</span>
+diskravel cleanup ~/Projects --profile developer</pre>
+        </div>
+      </div>
+    </section>
+
+    <section id="safety">
+      <div class="wrap">
+        <h2>Безопасность по умолчанию</h2>
+        <div class="safety">
+          <p><strong>Анализ всегда безопасен. Удаление всегда явно подтверждается.</strong></p>
+          <p>
+            Корзина ОС используется по умолчанию; permanent delete — отдельный
+            режим. Системные каталоги блокируются, symlink не разыменовываются,
+            каждая операция пишется в JSONL-журнал, а удаление больше 10 GiB
+            требует ввести фразу <code>delete permanently</code>.
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>© 2026 Diskravel contributors · MIT OR Apache-2.0</span>
+      <span>
+        <a href="https://github.com/OstKost/diskravel/blob/main/docs/RELEASE.md">Release process</a> ·
+        <a href="https://github.com/OstKost/diskravel/blob/main/docs/SECURITY-REVIEW.md">Security review</a> ·
+        <a href="https://github.com/OstKost/diskravel/blob/main/docs/FAQ.md">FAQ</a>
+      </span>
+    </div>
+  </footer>
+</body>
+</html>

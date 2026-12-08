@@ -42,6 +42,9 @@
 - Сканирование 1M files < 15 сек
 - RAM < 500 МБ при 1M files
 - Treemap открытие < 1 сек
+- `scripts/perf-smoke.sh` зелёный на release-сборке (scan/top/export/
+  snapshot/cleanup, порог времени и валидация JSON)
+- Security review удаления: `docs/SECURITY-REVIEW.md` без открытых High/Critical
 
 ---
 

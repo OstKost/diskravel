@@ -1,0 +1,23 @@
+{
+  "title": "Release 1.0 packaging",
+  "priority": "P0",
+  "status": "done",
+  "description": "Подготовить релиз 1.0: версия workspace, подписанные сборки для трёх ОС, контрольные суммы SHA-256, release notes, landing page и план закрытой беты.",
+  "tasks": [
+    "Версия workspace и Tauri 1.0.0, CHANGELOG 1.0.0",
+    "Release job: --locked, архивы с README/LICENSE/CHANGELOG, SHA256SUMS",
+    "Опциональное подписание: macOS codesign, Windows signtool (через secrets)",
+    "Landing page на GitHub Pages (docs/index.html) и workflow публикации",
+    "docs/RELEASE.md: чек-лист релиза, signing secrets, проверка артефактов",
+    "План закрытой беты и критерии выхода"
+  ],
+  "acceptance_criteria": [
+    "`cargo build --release --locked` воспроизводим на всех ОС",
+    "Каждый архив релиза сопровождается SHA256SUMS",
+    "Подписание включается только при наличии сертификатов и не ломает CI",
+    "Release notes описывают изменения 1.0.0",
+    "Landing page собирается и публикуется из docs/"
+  ],
+  "estimated_hours": 16,
+  "created_at": "2026-12-08"
+}

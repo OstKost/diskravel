@@ -44,6 +44,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     permissions:
       contents: write
+    env:
+      # `secrets` cannot be used in a step-level `if`; expose booleans here.
+      HAS_APPLE_CERT: ${{ secrets.APPLE_CERTIFICATE_P12 != '' }}
+      HAS_WINDOWS_CERT: ${{ secrets.WINDOWS_CERTIFICATE_PFX != '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -58,21 +62,95 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
       - name: Build release binaries
-        run: cargo build --release -p diskravel-cli -p diskravel-tui -p diskravel-gui
-      - name: Package
+        run: cargo build --release --locked -p diskravel-cli -p diskravel-tui -p diskravel-gui
+      - name: Sign macOS binaries (optional)
+        if: runner.os == 'macOS' && env.HAS_APPLE_CERT == 'true'
+        env:
+          CERT_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          CERT_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          SIGN_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          echo "$CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p actions "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p actions "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" \
+            -P "$CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: \
+            -k actions "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN"
+          for bin in target/release/diskravel target/release/diskravel-tui \
+            target/release/diskravel-gui; do
+            if [ -f "$bin" ]; then
+              codesign --force --options runtime --timestamp \
+                --sign "$SIGN_IDENTITY" "$bin"
+            fi
+          done
+      - name: Sign Windows binaries (optional)
+        if: runner.os == 'Windows' && env.HAS_WINDOWS_CERT == 'true'
+        shell: pwsh
+        env:
+          PFX_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
+          PFX_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "cert.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_BASE64))
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          foreach ($bin in @("target/release/diskravel.exe", "target/release/diskravel-tui.exe", "target/release/diskravel-gui.exe")) {
+            if (Test-Path $bin) {
+              & $signtool.FullName sign /f $pfx /p $env:PFX_PASSWORD /fd SHA256 `
+                /tr http://timestamp.digicert.com /td SHA256 $bin
+            }
+          }
+      - name: Package with checksums
         shell: bash
         run: |
           set -euo pipefail
+          hash_file() {
+            if command -v sha256sum >/dev/null 2>&1; then
+              sha256sum "$1" | awk '{print $1}'
+            else
+              shasum -a 256 "$1" | awk '{print $1}'
+            fi
+          }
+
           mkdir -p dist
           if [ "$RUNNER_OS" = "Windows" ]; then
             cp target/release/diskravel.exe target/release/diskravel-tui.exe dist/
             cp target/release/diskravel-gui.exe dist/ 2>/dev/null || true
-            7z a "diskravel-${RUNNER_OS}.zip" ./dist/*
           else
             cp target/release/diskravel target/release/diskravel-tui dist/
             cp target/release/diskravel-gui dist/ 2>/dev/null || true
-            tar -czf "diskravel-${RUNNER_OS}.tar.gz" -C dist .
           fi
+          cp README.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE dist/
+
+          # Checksums for the files inside the archive.
+          (
+            cd dist
+            for file in *; do
+              [ -f "$file" ] || continue
+              if [ "$file" = "SHA256SUMS.txt" ]; then
+                continue
+              fi
+              printf "%s  %s\n" "$(hash_file "$file")" "$file"
+            done > SHA256SUMS.txt
+          )
+
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            asset="diskravel-${RUNNER_OS}.zip"
+            (cd dist && 7z a "../$asset" ./*)
+          else
+            asset="diskravel-${RUNNER_OS}.tar.gz"
+            tar -czf "$asset" -C dist .
+          fi
+
+          # Checksum of the downloadable archive itself.
+          printf "%s  %s\n" "$(hash_file "$asset")" "$asset" \
+            > "diskravel-${RUNNER_OS}-SHA256SUMS.txt"
+          cat "diskravel-${RUNNER_OS}-SHA256SUMS.txt"
       - name: Publish release asset
         shell: bash
         env:
@@ -80,5 +158,6 @@ jobs:
         run: |
           set -euo pipefail
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
-            gh release create "$GITHUB_REF_NAME" --generate-notes
-          gh release upload "$GITHUB_REF_NAME" diskravel-"${RUNNER_OS}".* --clobber
+            gh release create "$GITHUB_REF_NAME" --generate-notes --title "$GITHUB_REF_NAME"
+          gh release upload "$GITHUB_REF_NAME" \
+            "diskravel-${RUNNER_OS}"* --clobber
