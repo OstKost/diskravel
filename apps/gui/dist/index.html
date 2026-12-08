@@ -12,43 +12,44 @@
         <span class="logo">◔</span>
         <span>Diskravel</span>
       </div>
-      <nav id="breadcrumb" class="breadcrumb" aria-label="Breadcrumb"></nav>
+      <nav id="breadcrumb" class="breadcrumb" aria-label="Breadcrumb" data-i18n-aria-label="app.breadcrumb_label"></nav>
       <div class="toolbar">
-        <button class="ghost" id="btn-rescan" title="Scan the current root again">Rescan</button>
-        <button class="ghost" id="btn-theme" title="Toggle dark / light theme">Theme</button>
-        <button class="ghost" id="btn-help" title="Keyboard shortcuts">?</button>
+        <button class="ghost" id="btn-rescan" title="Scan the current root again" data-i18n="app.rescan" data-i18n-title="app.rescan_title">Rescan</button>
+        <button class="ghost" id="btn-lang" title="Switch language (RU / EN)" data-i18n-title="app.language_title">RU</button>
+        <button class="ghost" id="btn-theme" title="Toggle dark / light theme" data-i18n="app.theme" data-i18n-title="app.theme_title">Theme</button>
+        <button class="ghost" id="btn-help" title="Keyboard shortcuts" data-i18n="app.help" data-i18n-title="app.help_title">?</button>
       </div>
     </header>
 
     <main>
       <section id="screen-start" class="screen">
         <div class="start-card">
-          <h1>Find out where the space went.</h1>
-          <p class="muted">
+          <h1 data-i18n="start.headline">Find out where the space went.</h1>
+          <p class="muted" data-i18n="start.subtitle">
             Diskravel scans a folder, shows a proportional size map and never
             deletes anything without an explicit confirmation.
           </p>
           <div class="path-row">
-            <input id="path-input" type="text" placeholder="/Users/you/Projects" spellcheck="false" />
-            <button class="primary" id="btn-scan">Scan</button>
+            <input id="path-input" type="text" placeholder="/Users/you/Projects" spellcheck="false" data-i18n-placeholder="start.path_placeholder" />
+            <button class="primary" id="btn-scan" data-i18n="start.scan">Scan</button>
           </div>
           <div class="start-columns">
             <div>
-              <h2>Quick targets</h2>
+              <h2 data-i18n="start.quick_targets">Quick targets</h2>
               <div id="quick-paths" class="chips"></div>
             </div>
             <div>
-              <h2>Recent scans</h2>
+              <h2 data-i18n="start.recent">Recent scans</h2>
               <div id="recent-list" class="recent-list"></div>
             </div>
           </div>
           <details class="options">
-            <summary>Scan options</summary>
-            <label><input type="checkbox" id="opt-follow" /> Follow symlinks</label>
-            <label><input type="checkbox" id="opt-cross" /> Cross filesystems</label>
-            <label><input type="checkbox" id="opt-hidden" checked /> Include hidden files</label>
-            <label>Max depth <input type="number" id="opt-depth" min="0" placeholder="∞" /></label>
-            <label>Workers <input type="number" id="opt-workers" min="0" placeholder="auto" /></label>
+            <summary data-i18n="start.scan_options">Scan options</summary>
+            <label><input type="checkbox" id="opt-follow" /> <span data-i18n="start.follow">Follow symlinks</span></label>
+            <label><input type="checkbox" id="opt-cross" /> <span data-i18n="start.cross">Cross filesystems</span></label>
+            <label><input type="checkbox" id="opt-hidden" checked /> <span data-i18n="start.hidden">Include hidden files</span></label>
+            <label><span data-i18n="start.max_depth">Max depth</span> <input type="number" id="opt-depth" min="0" placeholder="∞" /></label>
+            <label><span data-i18n="start.workers">Workers</span> <input type="number" id="opt-workers" min="0" placeholder="auto" /></label>
           </details>
         </div>
       </section>
@@ -58,17 +59,17 @@
           <div class="scan-head">
             <span class="spinner"></span>
             <div>
-              <h2 id="scan-title">Scanning…</h2>
-              <p class="muted" id="scan-path">Preparing the scan</p>
+              <h2 id="scan-title" data-i18n="scan.title">Scanning…</h2>
+              <p class="muted" id="scan-path" data-i18n="scan.preparing">Preparing the scan</p>
             </div>
-            <button class="danger ghost" id="btn-cancel">Cancel</button>
+            <button class="danger ghost" id="btn-cancel" data-i18n="scan.cancel">Cancel</button>
           </div>
           <div class="progress"><div class="progress-bar" id="progress-bar"></div></div>
           <div class="scan-stats">
-            <span><strong id="scan-files">0</strong> files</span>
+            <span><strong id="scan-files">0</strong> <span data-i18n="scan.files">files</span></span>
             <span><strong id="scan-bytes">0 B</strong></span>
-            <span><strong id="scan-speed">0</strong> files/s</span>
-            <span><strong id="scan-errors">0</strong> issues</span>
+            <span><strong id="scan-speed">0</strong> <span data-i18n="scan.files_per_second">files/s</span></span>
+            <span><strong id="scan-errors">0</strong> <span data-i18n="scan.issues">issues</span></span>
           </div>
           <p class="scan-current" id="scan-current"></p>
         </div>
@@ -77,98 +78,98 @@
       <section id="screen-browser" class="screen browser hidden">
         <aside id="sidebar" class="panel">
           <div class="search-box">
-            <input id="search-input" type="search" placeholder="Filter by name…  (/)" spellcheck="false" />
-            <label class="tiny"><input type="checkbox" id="search-case" /> Aa</label>
-            <label class="tiny"><input type="checkbox" id="search-global" /> whole tree</label>
+            <input id="search-input" type="search" placeholder="Filter by name…  (/)" spellcheck="false" data-i18n-placeholder="search.placeholder" />
+            <label class="tiny"><input type="checkbox" id="search-case" /> <span data-i18n="search.case">Aa</span></label>
+            <label class="tiny"><input type="checkbox" id="search-global" /> <span data-i18n="search.global">whole tree</span></label>
           </div>
           <details class="filters" id="filters">
-            <summary>Filters</summary>
-            <label>Kind
+            <summary data-i18n="filters.title">Filters</summary>
+            <label><span data-i18n="filters.kind">Kind</span>
               <select id="filter-kind">
-                <option value="all">All</option>
-                <option value="directory">Directories</option>
-                <option value="file">Files</option>
-                <option value="symlink">Symlinks</option>
+                <option value="all" data-i18n="filters.all">All</option>
+                <option value="directory" data-i18n="filters.directory">Directories</option>
+                <option value="file" data-i18n="filters.file">Files</option>
+                <option value="symlink" data-i18n="filters.symlink">Symlinks</option>
               </select>
             </label>
-            <label>Min size
+            <label><span data-i18n="filters.min_size">Min size</span>
               <select id="filter-size">
-                <option value="0">Any</option>
+                <option value="0" data-i18n="filters.any">Any</option>
                 <option value="1048576">1 MiB</option>
                 <option value="10485760">10 MiB</option>
                 <option value="104857600">100 MiB</option>
                 <option value="1073741824">1 GiB</option>
               </select>
             </label>
-            <label>Extension <input id="filter-ext" type="text" placeholder="log, iso…" /></label>
-            <label>Hidden
+            <label><span data-i18n="filters.extension">Extension</span> <input id="filter-ext" type="text" placeholder="log, iso…" data-i18n-placeholder="filters.extension_placeholder" /></label>
+            <label><span data-i18n="filters.hidden">Hidden</span>
               <select id="filter-hidden">
-                <option value="all">All</option>
-                <option value="hide">Hide hidden</option>
-                <option value="only">Only hidden</option>
+                <option value="all" data-i18n="filters.all">All</option>
+                <option value="hide" data-i18n="filters.hide_hidden">Hide hidden</option>
+                <option value="only" data-i18n="filters.only_hidden">Only hidden</option>
               </select>
             </label>
-            <label>Symlinks
+            <label><span data-i18n="filters.symlinks">Symlinks</span>
               <select id="filter-symlink">
-                <option value="all">All</option>
-                <option value="hide">Hide links</option>
-                <option value="only">Only links</option>
+                <option value="all" data-i18n="filters.all">All</option>
+                <option value="hide" data-i18n="filters.hide_links">Hide links</option>
+                <option value="only" data-i18n="filters.only_links">Only links</option>
               </select>
             </label>
-            <button class="ghost small" id="btn-filter-reset">Reset filters</button>
+            <button class="ghost small" id="btn-filter-reset" data-i18n="filters.reset">Reset filters</button>
           </details>
           <div class="list-head">
-            <span id="list-title">Contents</span>
+            <span id="list-title" data-i18n="browser.contents">Contents</span>
             <span id="list-count" class="muted"></span>
           </div>
           <div id="file-list" class="file-list" tabindex="0" role="listbox"></div>
           <div class="mark-bar" id="mark-bar">
-            <span><strong id="mark-count">0</strong> marked · <span id="mark-size">0 B</span></span>
-            <button class="ghost small" id="btn-clear-marks">Clear</button>
+            <span><strong id="mark-count">0</strong> <span data-i18n="mark.marked">marked</span> · <span id="mark-size">0 B</span></span>
+            <button class="ghost small" id="btn-clear-marks" data-i18n="mark.clear">Clear</button>
           </div>
         </aside>
 
         <div id="center" class="panel center">
           <div class="center-head">
-            <button class="ghost small" id="btn-up" title="Parent directory (Backspace)">↑ Up</button>
+            <button class="ghost small" id="btn-up" title="Parent directory (Backspace)" data-i18n="browser.up" data-i18n-title="browser.up_title">↑ Up</button>
             <span id="center-title" class="center-title"></span>
             <div class="sort-controls">
-              <label>Sort
+              <label><span data-i18n="browser.sort">Sort</span>
                 <select id="sort-key">
-                  <option value="size">Size</option>
-                  <option value="name">Name</option>
-                  <option value="modified">Modified</option>
-                  <option value="files">Files</option>
-                  <option value="depth">Depth</option>
+                  <option value="size" data-i18n="browser.size">Size</option>
+                  <option value="name" data-i18n="browser.name">Name</option>
+                  <option value="modified" data-i18n="browser.modified">Modified</option>
+                  <option value="files" data-i18n="browser.files">Files</option>
+                  <option value="depth" data-i18n="browser.depth">Depth</option>
                 </select>
               </label>
-              <button class="ghost small" id="btn-order" title="Toggle sort direction">↓</button>
-              <button class="ghost small" id="btn-zoom-reset" title="Reset zoom (0)">Fit</button>
+              <button class="ghost small" id="btn-order" title="Toggle sort direction" data-i18n-title="browser.order_title">↓</button>
+              <button class="ghost small" id="btn-zoom-reset" title="Reset zoom (0)" data-i18n="browser.fit" data-i18n-title="browser.fit_title">Fit</button>
             </div>
           </div>
           <div class="canvas-wrap" id="canvas-wrap">
             <canvas id="treemap"></canvas>
             <div id="tooltip" class="tooltip hidden"></div>
-            <div id="empty-map" class="empty-map hidden">Nothing to draw for the current filters.</div>
+            <div id="empty-map" class="empty-map hidden" data-i18n="browser.empty_map">Nothing to draw for the current filters.</div>
           </div>
         </div>
 
         <aside id="details" class="panel details">
           <div class="details-head">
-            <h2 id="detail-name">Select an entry</h2>
+            <h2 id="detail-name" data-i18n="details.select">Select an entry</h2>
             <span id="detail-kind" class="badge"></span>
           </div>
           <p class="path-line" id="detail-path"></p>
           <dl id="detail-meta" class="meta"></dl>
           <div class="risk-box hidden" id="detail-issues"></div>
           <div class="actions">
-            <button class="primary" id="btn-trash" title="Move to trash (d)">Move to trash</button>
-            <button class="danger" id="btn-permanent" title="Delete permanently (D)">Delete permanently</button>
-            <button class="ghost small" id="btn-open" title="Open directory (Enter)">Open</button>
-            <button class="ghost small" id="btn-mark" title="Mark (Space)">Mark</button>
+            <button class="primary" id="btn-trash" title="Move to trash (d)" data-i18n="details.trash" data-i18n-title="details.trash_title">Move to trash</button>
+            <button class="danger" id="btn-permanent" title="Delete permanently (D)" data-i18n="details.permanent" data-i18n-title="details.permanent_title">Delete permanently</button>
+            <button class="ghost small" id="btn-open" title="Open directory (Enter)" data-i18n="details.open" data-i18n-title="details.open_title">Open</button>
+            <button class="ghost small" id="btn-mark" title="Mark (Space)" data-i18n="details.mark" data-i18n-title="details.mark_title">Mark</button>
           </div>
           <hr />
-          <h3>Export report</h3>
+          <h3 data-i18n="details.export">Export report</h3>
           <div class="export-row">
             <button class="ghost small" data-export="json">JSON</button>
             <button class="ghost small" data-export="csv">CSV</button>
@@ -183,15 +184,15 @@
     <div id="delete-modal" class="modal hidden" role="dialog" aria-modal="true">
       <div class="modal-card">
         <div class="modal-head">
-          <h2 id="delete-title">Confirm deletion</h2>
+          <h2 id="delete-title" data-i18n="delete.title">Confirm deletion</h2>
           <button class="ghost" id="btn-delete-close">×</button>
         </div>
         <div id="delete-body"></div>
         <div id="delete-results" class="delete-results hidden"></div>
         <div class="modal-actions">
-          <button class="ghost" id="btn-delete-cancel">Cancel</button>
-          <button class="ghost" id="btn-dry-run">Dry run</button>
-          <button class="danger" id="btn-delete-confirm">Confirm</button>
+          <button class="ghost" id="btn-delete-cancel" data-i18n="delete.cancel">Cancel</button>
+          <button class="ghost" id="btn-dry-run" data-i18n="delete.dry_run">Dry run</button>
+          <button class="danger" id="btn-delete-confirm" data-i18n="delete.confirm">Confirm</button>
         </div>
       </div>
     </div>
@@ -199,21 +200,21 @@
     <div id="help-modal" class="modal hidden" role="dialog" aria-modal="true">
       <div class="modal-card narrow">
         <div class="modal-head">
-          <h2>Keyboard</h2>
+          <h2 data-i18n="help.title">Keyboard</h2>
           <button class="ghost" id="btn-help-close">×</button>
         </div>
         <table class="keys">
-          <tr><td>j / ↓, k / ↑</td><td>move selection</td></tr>
-          <tr><td>Enter / → / l</td><td>open directory</td></tr>
-          <tr><td>Backspace / ← / h</td><td>parent directory</td></tr>
-          <tr><td>s / S</td><td>cycle sort key / flip direction</td></tr>
-          <tr><td>Space</td><td>mark or unmark</td></tr>
-          <tr><td>/</td><td>focus search</td></tr>
-          <tr><td>d / D</td><td>trash / permanent delete</td></tr>
-          <tr><td>e</td><td>export JSON</td></tr>
-          <tr><td>t</td><td>toggle theme</td></tr>
-          <tr><td>0</td><td>reset treemap zoom</td></tr>
-          <tr><td>Esc</td><td>close dialog / clear search</td></tr>
+          <tr><td>j / ↓, k / ↑</td><td data-i18n="help.move">move selection</td></tr>
+          <tr><td>Enter / → / l</td><td data-i18n="help.open">open directory</td></tr>
+          <tr><td>Backspace / ← / h</td><td data-i18n="help.parent">parent directory</td></tr>
+          <tr><td>s / S</td><td data-i18n="help.sort">cycle sort key / flip direction</td></tr>
+          <tr><td>Space</td><td data-i18n="help.mark">mark or unmark</td></tr>
+          <tr><td>/</td><td data-i18n="help.search">focus search</td></tr>
+          <tr><td>d / D</td><td data-i18n="help.delete">trash / permanent delete</td></tr>
+          <tr><td>e</td><td data-i18n="help.export">export JSON</td></tr>
+          <tr><td>t</td><td data-i18n="help.theme">toggle theme</td></tr>
+          <tr><td>0</td><td data-i18n="help.zoom">reset treemap zoom</td></tr>
+          <tr><td>Esc</td><td data-i18n="help.escape">close dialog / clear search</td></tr>
         </table>
       </div>
     </div>

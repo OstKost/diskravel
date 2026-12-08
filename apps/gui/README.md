@@ -34,6 +34,13 @@ tree.
 | 06 search | live name filter + whole-tree search with case sensitivity |
 | 07 filters | kind, min size, extension, hidden and symlink filters |
 | themes | CSS variables + `Theme` button, persisted in `localStorage` |
+| 19 localization | `dist/locales/{en,ru}.json`, RU/EN button, `localStorage` key `diskravel-lang` |
+
+The UI is fully localized in English and Russian. Static strings use
+`data-i18n*` attributes; dynamically created text goes through `t(key, vars)`.
+`setLanguage` loads both files, updates `<html lang>`, the document title
+attributes and re-renders the current screen. The language defaults to the
+system locale and can be switched with the **RU/EN** button.
 
 Deletion uses `diskravel-delete`: the modal shows the plan, risk, blocked
 targets, dry-run result and the typed phrase when a large permanent deletion

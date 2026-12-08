@@ -1,0 +1,21 @@
+[package]
+name = "diskravel-cleanup"
+description = "Developer cleanup profiles and disk snapshots for Diskravel"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+diskravel-core.workspace = true
+diskravel-delete.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"

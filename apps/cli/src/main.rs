@@ -4,6 +4,9 @@
 //! diskravel scan ~/Projects
 //! diskravel top ~/Projects --limit 10
 //! diskravel export ~/Projects --format json --output report.json
+//! diskravel cleanup ~/Projects --profile developer
+//! diskravel snapshot save ~/Projects --output before.json
+//! diskravel snapshot diff before.json after.json
 //! ```
 
 mod human;
@@ -15,6 +18,9 @@ use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use diskravel_cleanup::{
+    CleanupOptions, CleanupReport, Profile, Snapshot, SnapshotDiff, SnapshotOptions,
+};
 use diskravel_delete::{
     execute as execute_delete, DeleteMode, DeletePlan, DeleteRequest, PERMANENT_PHRASE,
 };
@@ -44,6 +50,10 @@ enum Command {
     Export(ExportArgs),
     /// Move paths to the OS trash, or delete them permanently with --permanent
     Delete(DeleteArgs),
+    /// Find regenerable build artifacts, caches, downloads and media
+    Cleanup(CleanupArgs),
+    /// Save a disk snapshot or compare two snapshots
+    Snapshot(SnapshotArgs),
 }
 
 #[derive(Args, Debug)]
@@ -75,6 +85,125 @@ struct DeleteArgs {
     /// Print the plan or outcome as JSON
     #[arg(long)]
     json: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
+enum ProfileArg {
+    Developer,
+    Downloads,
+    Media,
+    #[value(name = "system-safe")]
+    SystemSafe,
+    All,
+}
+
+impl ProfileArg {
+    fn profiles(self) -> Option<Vec<Profile>> {
+        match self {
+            Self::Developer => Some(vec![Profile::Developer]),
+            Self::Downloads => Some(vec![Profile::Downloads]),
+            Self::Media => Some(vec![Profile::Media]),
+            Self::SystemSafe => Some(vec![Profile::SystemSafe]),
+            Self::All => None,
+        }
+    }
+}
+
+#[derive(Args, Debug)]
+struct CleanupArgs {
+    #[command(flatten)]
+    source: SourceArgs,
+
+    /// Cleanup profile to apply
+    #[arg(long, value_enum, default_value = "developer")]
+    profile: ProfileArg,
+
+    /// Ignore candidates smaller than BYTES
+    #[arg(long, value_name = "BYTES", default_value_t = 0)]
+    min_size: u64,
+
+    /// Only show entries not modified for DAYS
+    #[arg(long, value_name = "DAYS")]
+    older_than: Option<u32>,
+
+    /// Maximum number of rows in the human-readable preview
+    #[arg(long, value_name = "N", default_value_t = 50)]
+    limit: usize,
+
+    /// Print the cleanup report as JSON
+    #[arg(long)]
+    json: bool,
+
+    /// Move the reported candidates to the trash (or permanent with --permanent)
+    #[arg(long)]
+    delete: bool,
+
+    /// Use permanent deletion; requires --delete
+    #[arg(long)]
+    permanent: bool,
+
+    /// Skip the interactive "y/N" confirmation
+    #[arg(long)]
+    yes: bool,
+
+    /// Typed phrase for large permanent deletions
+    #[arg(long, value_name = "PHRASE")]
+    confirm: Option<String>,
+
+    /// Append the deletion to FILE
+    #[arg(long, value_name = "FILE")]
+    journal: Option<PathBuf>,
+}
+
+#[derive(Args, Debug)]
+struct SnapshotArgs {
+    #[command(subcommand)]
+    action: SnapshotAction,
+}
+
+#[derive(Subcommand, Debug)]
+enum SnapshotAction {
+    /// Scan paths and write a snapshot JSON file
+    Save(SnapshotSaveArgs),
+    /// Compare two snapshots
+    Diff(SnapshotDiffArgs),
+}
+
+#[derive(Args, Debug)]
+struct SnapshotSaveArgs {
+    #[command(flatten)]
+    source: SourceArgs,
+
+    /// Write to FILE instead of stdout
+    #[arg(short, long, value_name = "FILE")]
+    output: Option<PathBuf>,
+
+    /// Store directory sizes only; skip files and symlinks
+    #[arg(long)]
+    dirs_only: bool,
+}
+
+#[derive(Args, Debug)]
+struct SnapshotDiffArgs {
+    /// Older snapshot
+    #[arg(value_name = "BEFORE")]
+    before: PathBuf,
+
+    /// Newer snapshot
+    #[arg(value_name = "AFTER")]
+    after: PathBuf,
+
+    /// Print the diff as JSON
+    #[arg(long)]
+    json: bool,
+
+    /// Maximum number of rows in the human-readable output
+    #[arg(long, value_name = "N", default_value_t = 50)]
+    limit: usize,
+
+    /// Hide changes smaller than BYTES in the human-readable output
+    #[arg(long, value_name = "BYTES", default_value_t = 0)]
+    min_delta: u64,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -206,6 +335,8 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Top(args) => top(args).await,
         Command::Export(args) => export_report(args).await,
         Command::Delete(args) => delete(args),
+        Command::Cleanup(args) => cleanup(args).await,
+        Command::Snapshot(args) => snapshot(args).await,
     }
 }
 
@@ -243,26 +374,38 @@ fn delete(args: DeleteArgs) -> Result<()> {
         return Ok(());
     }
 
-    if !args.yes {
-        confirm_delete(&plan)?;
+    run_plan(&plan, args.yes, args.confirm, args.journal, args.json)
+}
+
+/// Confirms, executes and prints a deletion plan. Used by `delete` and
+/// `cleanup --delete`.
+fn run_plan(
+    plan: &DeletePlan,
+    yes: bool,
+    confirm: Option<String>,
+    journal: Option<PathBuf>,
+    json: bool,
+) -> Result<()> {
+    if !yes {
+        confirm_delete(plan)?;
     }
     let phrase = if plan.requires_phrase {
-        Some(resolve_phrase(args.confirm)?)
+        Some(resolve_phrase(confirm)?)
     } else {
-        args.confirm
+        confirm
     };
 
     let outcome = execute_delete(
-        &plan,
+        plan,
         &DeleteRequest {
             dry_run: false,
             confirmation: phrase,
-            journal: args.journal,
+            journal,
         },
     )
     .context("deletion was refused by a safety gate")?;
 
-    if args.json {
+    if json {
         println!(
             "{}",
             serde_json::to_string_pretty(&outcome)
@@ -279,6 +422,249 @@ fn delete(args: DeleteArgs) -> Result<()> {
         bail!("{} target(s) failed", outcome.failures());
     }
     Ok(())
+}
+
+async fn cleanup(args: CleanupArgs) -> Result<()> {
+    if args.permanent && !args.delete {
+        bail!("--permanent requires --delete");
+    }
+    let result = execute(&args.source).await?;
+    let report = CleanupReport::from_index(
+        &result.index,
+        &args.source.paths,
+        CleanupOptions {
+            profiles: args.profile.profiles(),
+            min_size: args.min_size,
+            older_than_days: args.older_than,
+            include_protected: true,
+        },
+    );
+
+    if !args.delete {
+        if args.json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&report)
+                    .context("failed to serialize the cleanup report")?
+            );
+        } else {
+            print_cleanup(&report, args.limit);
+        }
+        if report.deletable_paths().is_empty() {
+            eprintln!("no deletable cleanup candidates");
+        } else {
+            eprintln!(
+                "preview only: re-run with --delete to move {} candidate(s) to the trash",
+                report.deletable_paths().len()
+            );
+        }
+        return Ok(());
+    }
+
+    if !args.json {
+        print_cleanup(&report, args.limit);
+    }
+    let paths = report.deletable_paths();
+    if paths.is_empty() {
+        bail!("nothing to delete: no unprotected cleanup candidates");
+    }
+
+    let mode = if args.permanent {
+        DeleteMode::Permanent
+    } else {
+        DeleteMode::Trash
+    };
+    let plan = DeletePlan::build(paths.iter().map(PathBuf::from), mode);
+    if !args.json {
+        print_delete_plan(&plan);
+    }
+    if plan.blocked > 0 {
+        bail!(
+            "refusing to delete: {} target(s) match the system-path blocklist",
+            plan.blocked
+        );
+    }
+    if !plan.executable {
+        bail!("nothing to delete: every target is missing");
+    }
+
+    run_plan(&plan, args.yes, args.confirm, args.journal, args.json)
+}
+
+fn print_cleanup(report: &CleanupReport, limit: usize) {
+    let profiles = report
+        .profiles
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(", ");
+    println!(
+        "Cleanup preview · {profiles} · {} candidate(s)",
+        report.totals.candidates
+    );
+    println!(
+        "Cleanable: {} · {} files · {} dirs",
+        human_bytes(report.totals.cleanable_size),
+        report.totals.files,
+        report.totals.dirs
+    );
+    if report.totals.protected > 0 {
+        println!(
+            "Protected by the delete gates: {} ({} bytes)",
+            report.totals.protected, report.totals.protected_size
+        );
+    }
+    if report.candidates.is_empty() {
+        println!("No cleanup candidates match the current filters.");
+        return;
+    }
+
+    println!();
+    for candidate in report.candidates.iter().take(limit) {
+        let status = match &candidate.protected {
+            Some(reason) => format!("BLOCKED ({reason})"),
+            None => candidate.risk.label().to_string(),
+        };
+        println!(
+            "  {:>10}  {:<10}  {:<28}  {}",
+            human_bytes(candidate.size),
+            status,
+            candidate.rule_label,
+            candidate.path
+        );
+    }
+    if report.candidates.len() > limit {
+        println!("  … {} more candidate(s)", report.candidates.len() - limit);
+    }
+}
+
+async fn snapshot(args: SnapshotArgs) -> Result<()> {
+    match args.action {
+        SnapshotAction::Save(args) => snapshot_save(args).await,
+        SnapshotAction::Diff(args) => snapshot_diff(args),
+    }
+}
+
+async fn snapshot_save(args: SnapshotSaveArgs) -> Result<()> {
+    let result = execute(&args.source).await?;
+    let snapshot = Snapshot::from_index(
+        &result.index,
+        &args.source.paths,
+        SnapshotOptions {
+            include_files: !args.dirs_only,
+        },
+    );
+    match &args.output {
+        Some(path) => {
+            let bytes = snapshot
+                .write(path)
+                .with_context(|| format!("failed to write {}", path.display()))?;
+            eprintln!(
+                "wrote snapshot ({} nodes, {} bytes) to {}",
+                snapshot.totals.nodes,
+                bytes,
+                path.display()
+            );
+        }
+        None => {
+            println!(
+                "{}",
+                snapshot
+                    .to_json()
+                    .context("failed to serialize the snapshot")?
+            );
+        }
+    }
+    Ok(())
+}
+
+fn snapshot_diff(args: SnapshotDiffArgs) -> Result<()> {
+    let before = Snapshot::read(&args.before)
+        .with_context(|| format!("failed to read {}", args.before.display()))?;
+    let after = Snapshot::read(&args.after)
+        .with_context(|| format!("failed to read {}", args.after.display()))?;
+    let diff = before.diff(&after);
+    if args.json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&diff).context("failed to serialize the snapshot diff")?
+        );
+        return Ok(());
+    }
+    print_snapshot_diff(&diff, args.limit, args.min_delta);
+    Ok(())
+}
+
+fn print_snapshot_diff(diff: &SnapshotDiff, limit: usize, min_delta: u64) {
+    println!("Snapshot diff");
+    println!(
+        "Before: {} on disk · {} files · {} dirs",
+        human_bytes(diff.before.size),
+        diff.before.files,
+        diff.before.dirs
+    );
+    println!(
+        "After:  {} on disk · {} files · {} dirs",
+        human_bytes(diff.after.size),
+        diff.after.files,
+        diff.after.dirs
+    );
+    println!(
+        "Delta:  {} · {} files",
+        signed_bytes(diff.delta_size),
+        signed_count(diff.delta_files)
+    );
+    println!(
+        "Changes: {} added ({}) · {} removed ({}) · {} grew ({}) · {} shrunk ({}) · {} replaced",
+        diff.added,
+        human_bytes(diff.added_size),
+        diff.removed,
+        human_bytes(diff.removed_size),
+        diff.grew,
+        human_bytes(diff.growth),
+        diff.shrunk,
+        human_bytes(diff.shrink),
+        diff.replaced
+    );
+
+    let visible: Vec<_> = diff
+        .entries
+        .iter()
+        .filter(|entry| entry.delta_size.unsigned_abs() >= min_delta)
+        .collect();
+    if visible.is_empty() {
+        println!("No changed entries match the filter.");
+        return;
+    }
+
+    println!();
+    for entry in visible.iter().take(limit) {
+        println!(
+            "  {:>12}  {:<9}  {}",
+            signed_bytes(entry.delta_size),
+            entry.change.as_str(),
+            entry.path
+        );
+    }
+    if visible.len() > limit {
+        println!("  … {} more change(s)", visible.len() - limit);
+    }
+}
+
+fn signed_bytes(delta: i64) -> String {
+    if delta >= 0 {
+        format!("+{}", human_bytes(delta.unsigned_abs()))
+    } else {
+        format!("-{}", human_bytes(delta.unsigned_abs()))
+    }
+}
+
+fn signed_count(delta: i64) -> String {
+    if delta >= 0 {
+        format!("+{delta}")
+    } else {
+        delta.to_string()
+    }
 }
 
 fn print_delete_plan(plan: &DeletePlan) {

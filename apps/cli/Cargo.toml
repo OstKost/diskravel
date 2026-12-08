@@ -17,6 +17,7 @@ anyhow.workspace = true
 clap.workspace = true
 diskravel-core.workspace = true
 diskravel-delete.workspace = true
+diskravel-cleanup.workspace = true
 diskravel-report.workspace = true
 diskravel-scanner.workspace = true
 serde_json.workspace = true

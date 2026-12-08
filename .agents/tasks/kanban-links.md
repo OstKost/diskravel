@@ -9,7 +9,7 @@
 | Артефакт | Путь | Описание |
 |----------|------|----------|
 | **KANBAN board** | [`TASKS/KANBAN.md`](../../TASKS/KANBAN.md) | Статусы Todo/In Progress/Done/Backlog |
-| **JSON задачи** | [`TASKS/*.json`](../../TASKS/) | 19 задач MVP с деталями |
+| **JSON задачи** | [`TASKS/*.json`](../../TASKS/) | 21 задача MVP с деталями |
 | **Скрипт обновления** | `TASKS/scripts/regenerate-kban.sh` | Генерация KANBAN из JSON |
 
 ---
@@ -22,7 +22,7 @@
 
 ---
 
-## 📊 Все задачи MVP (19 шт)
+## 📊 Все задачи MVP (21 шт)
 
 | Категория | Задачи | Файлы |
 |-----------|--------|-------|
@@ -33,17 +33,18 @@
 | **Экспорт** | F-12 | 12-export |
 | **Интерфейсы** | F-13, F-14 | 13-cli, 14-tui |
 | **Инфраструктура** | F-15, CI, docs, UI | 15-cross-platform, 16-ci, 17-monorepo, 18-docs, 19-ui-design |
+| **Etap 5** | cleanup, snapshots | 20-cleanup, 21-snapshots |
 
 ---
 
 ## 🎯 Текущая фаза
 
-**Etap 2–4 завершены:** сканер, CLI, TUI, отчёты (01–02, 10–17), Desktop GUI
-(03–07) и безопасное удаление (08–09). Остались 18 (docs) и 19 (ui-design:
-локализация/темы) плюс Etap 5.
+**Etap 2–5 завершены:** сканер, CLI, TUI, отчёты (01–02, 10–17), Desktop GUI
+(03–07), безопасное удаление (08–09), docs/локализация (18–19), cleanup и
+снапшоты (20–21). Следующий — Etap 6 (Release 1.0).
 
 **Подробнее:** См. [`TASKS/KANBAN.md`](../../TASKS/KANBAN.md) для полной таблицы и roadmap.
 
 ---
 
-**Last updated:** 2026-12-03
+**Last updated:** 2026-12-08

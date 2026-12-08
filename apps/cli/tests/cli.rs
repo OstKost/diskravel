@@ -207,6 +207,126 @@ fn delete_without_yes_is_refused_for_non_interactive_input() {
     assert!(stderr(&output).contains("--yes"));
 }
 
+#[test]
+fn cleanup_preview_finds_developer_artifacts_without_deleting() {
+    let temp = fixture();
+    let modules = temp.path().join("node_modules").join("pkg");
+    fs::create_dir_all(&modules).unwrap();
+    fs::write(modules.join("index.js"), vec![0u8; 2048]).unwrap();
+    let target = temp.path().join("target");
+    fs::create_dir_all(&target).unwrap();
+    fs::write(target.join("app"), vec![0u8; 4096]).unwrap();
+
+    let output = run(&["cleanup", path_arg(temp.path()), "--quiet"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    assert!(text.contains("Cleanup preview"));
+    assert!(text.contains("Node.js dependencies"));
+    assert!(text.contains("Rust build directory"));
+    assert!(stderr(&output).contains("preview only"));
+    assert!(modules.exists());
+    assert!(target.exists());
+}
+
+#[test]
+fn cleanup_json_reports_profiles_and_candidates() {
+    let temp = fixture();
+    let modules = temp.path().join("node_modules");
+    fs::create_dir_all(&modules).unwrap();
+    fs::write(modules.join("index.js"), vec![0u8; 2048]).unwrap();
+
+    let output = run(&[
+        "cleanup",
+        path_arg(temp.path()),
+        "--quiet",
+        "--profile",
+        "all",
+        "--json",
+    ]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let value: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+    assert_eq!(value["profiles"].as_array().unwrap().len(), 4);
+    assert_eq!(value["candidates"][0]["rule_id"], "node_modules");
+    assert_eq!(value["totals"]["candidates"], 1);
+}
+
+#[test]
+fn cleanup_delete_permanently_removes_candidates() {
+    let temp = fixture();
+    let modules = temp.path().join("node_modules");
+    fs::create_dir_all(&modules).unwrap();
+    fs::write(modules.join("index.js"), vec![0u8; 2048]).unwrap();
+    let journal = temp.path().join("journal.jsonl");
+
+    let output = run(&[
+        "cleanup",
+        path_arg(temp.path()),
+        "--quiet",
+        "--delete",
+        "--permanent",
+        "--yes",
+        "--journal",
+        path_arg(&journal),
+        "--json",
+    ]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(!modules.exists());
+    let value: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+    assert_eq!(value["mode"], "permanent");
+    assert_eq!(value["results"][0]["status"], "deleted");
+    assert!(journal.exists());
+}
+
+#[test]
+fn snapshot_save_and_diff_report_changes() {
+    let temp = fixture();
+    let before = temp.path().join("before.json");
+    let after = temp.path().join("after.json");
+
+    let output = run(&[
+        "snapshot",
+        "save",
+        path_arg(temp.path()),
+        "--quiet",
+        "--output",
+        path_arg(&before),
+    ]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(before.exists());
+
+    fs::write(temp.path().join("new.bin"), vec![0u8; 8192]).unwrap();
+    fs::remove_file(temp.path().join("small.bin")).unwrap();
+    let output = run(&[
+        "snapshot",
+        "save",
+        path_arg(temp.path()),
+        "--quiet",
+        "--output",
+        path_arg(&after),
+    ]);
+    assert!(output.status.success(), "{}", stderr(&output));
+
+    let output = run(&[
+        "snapshot",
+        "diff",
+        path_arg(&before),
+        path_arg(&after),
+        "--json",
+    ]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let value: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+    assert!(value["added"].as_u64().unwrap() >= 1);
+    assert!(value["removed"].as_u64().unwrap() >= 1);
+    let paths: Vec<_> = value["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|entry| entry["path"].as_str())
+        .collect();
+    assert!(paths.iter().any(|path| path.ends_with("new.bin")));
+    assert!(paths.iter().any(|path| path.ends_with("small.bin")));
+}
+
 #[cfg(unix)]
 #[test]
 fn system_directories_are_blocked() {

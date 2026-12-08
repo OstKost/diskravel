@@ -41,11 +41,12 @@ TASKS/KANBAN.md        # KANBAN board для задач MVP
 
 ## 📋 Быстрый старт
 
-**Текущая фаза:** Etap 3 (Desktop GUI) и Etap 4 (безопасное удаление) завершены;
-следующий — Etap 5 (developer cleanup, снапшоты/diff).  
+**Текущая фаза:** Etap 5 (developer cleanup, снапшоты/diff), документация и
+локализация завершены; следующий — Etap 6 (Release 1.0).
+
 **Что готово:** сканер, `diskravel` CLI, `diskravel-tui`, `diskravel-gui`
-(Tauri + Canvas), отчёты, gates/trash/permanent delete с журналом, CI на
-Ubuntu/macOS/Windows.
+(Tauri + Canvas, RU/EN), отчёты, gates/trash/permanent delete с журналом,
+профили cleanup, JSON-снапшоты и diff, CI на Ubuntu/macOS/Windows.
 
 ### Ключевые артефакты:
 - [`PRD.md`](../.docs/PRD.md) — требования F-01..F-15

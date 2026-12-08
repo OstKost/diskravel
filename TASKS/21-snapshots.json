@@ -1,0 +1,21 @@
+{
+  "title": "Disk snapshots and diff",
+  "priority": "P1",
+  "status": "done",
+  "description": "Сохранять состояние диска в JSON и сравнивать два снапшота: добавленные, удалённые, выросшие, уменьшившиеся и заменённые пути. Относительные пути внутри корня, компактный режим --dirs-only, фильтры --min-delta и --limit.",
+  "tasks": [
+    "Snapshot/SnapshotNode/SnapshotTotals с serde",
+    "JSON read/write через Snapshot::write/read",
+    "SnapshotDiff с дедупликацией добавленных/удалённых каталогов",
+    "CLI diskravel snapshot save/diff",
+    "Unit- и integration-тесты, README и docs/API"
+  ],
+  "acceptance_criteria": [
+    "Снапшот воспроизводимо читается после записи",
+    "Diff не дублирует дочерние пути внутри добавленного/удалённого каталога",
+    "CLI diff поддерживает --json, --limit и --min-delta",
+    "Формат документирован в docs/API.md"
+  ],
+  "estimated_hours": 16,
+  "created_at": "2026-12-08"
+}

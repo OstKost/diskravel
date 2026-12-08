@@ -770,11 +770,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "diskravel-cleanup"
+version = "0.1.0"
+dependencies = [
+ "diskravel-core",
+ "diskravel-delete",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "diskravel-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "diskravel-cleanup",
  "diskravel-core",
  "diskravel-delete",
  "diskravel-report",

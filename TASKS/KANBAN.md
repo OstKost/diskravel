@@ -22,8 +22,8 @@
 
 | ID | Задача | Описание | Приоритет | Оценка часов |
 |----|--------|----------|-----------|--------------|
-| 18 | docs.json | Documentation: README, INSTALLATION, API docs | P1 | 12ч |
-| 19 | ui-design.json | UI Design System + тёмная/светлая темы + локализация RU/EN | P1 | 24ч |
+
+<!-- Todo items will be added here -->
 
 ---
 
@@ -55,6 +55,10 @@
 | 15 | cross-platform.json | Кроссплатформенное ядро для Windows/macOS/Linux | P0 | 24ч |
 | 16 | ci.json | CI/CD pipeline + builds + tests | P0 | 16ч |
 | 17 | monorepo-setup.json | Monorepo skeleton + workspace setup | P0 | 8ч |
+| 18 | docs.json | Documentation: README, INSTALLATION, API docs, FAQ | P1 | 12ч |
+| 19 | ui-design.json | UI Design System + тёмная/светлая темы + локализация RU/EN | P1 | 24ч |
+| 20 | cleanup.json | Профили developer/downloads/media/system-safe и `diskravel cleanup` | P1 | 16ч |
+| 21 | snapshots.json | JSON-снапшоты диска и сравнение `snapshot diff` | P1 | 16ч |
 
 ---
 
@@ -62,15 +66,17 @@
 
 | Критерий | Цель | Текущее значение |
 |----------|------|------------------|
-| Задач MVP выполнено | 19 | 17 |
-| Unit/Integration тестов | — | 104 (16 core + 12 fs + 5 scanner + 16 integration + 15 report + 10 delete + 13 CLI + 13 TUI + 4 GUI) + 3 doc |
+| Задач MVP выполнено | 21 | 21 |
+| Unit/Integration тестов | — | 125 (16 core + 12 fs + 22 scanner + 16 report + 11 delete + 12 cleanup + 17 CLI + 13 TUI + 6 GUI) |
 | Clippy warnings | 0 | 0 (workspace, all targets, macOS/Linux/Windows CI) |
 | Скорость обхода (39 740 файлов) | — | ~0.11 с, 680 MiB (`cargo run --example scan`) |
 | Задержка отмены | <100 мс | ~2 мс на 8 881 файлах (`cargo run --example cancel`) |
 | Экспорт отчёта | JSON/CSV/MD/HTML | 4 формата + ASCII treemap (`diskravel export`) |
 | Неинтерактивный режим TUI | CI/SSH | `diskravel-tui --plain` |
-| Desktop GUI | Tauri + Canvas | Treemap, zoom/pan, breadcrumbs, поиск, фильтры, темы |
+| Desktop GUI | Tauri + Canvas | Treemap, zoom/pan, breadcrumbs, поиск, фильтры, темы, RU/EN |
 | Безопасное удаление | gates + журнал | Trash/permanent, dry-run, blocklist, фраза >10 GiB, JSONL |
+| Developer cleanup | 4 профиля | `developer`, `downloads`, `media`, `system-safe`; preview + `--delete` |
+| Снапшоты | save/diff | JSON, `--dirs-only`, `--min-delta`, top-N изменений |
 
 ---
 
@@ -99,7 +105,7 @@
 ### Этап 0: Discovery & Архитектура
 - ✅ Monorepo skeleton setup
 - ✅ CI/CD pipeline setup
-- ⏳ UI Design System + базовые макеты
+- ✅ UI Design System + базовые макеты (тёмная/светлая темы, RU/EN)
 
 ### Этап 1: Core Scanner — 2–3 недели
 - ✅ Параллельный обход каталогов
@@ -126,9 +132,9 @@
 - ✅ Журнал операций удаления
 
 ### Этап 5: Developer cleanup и снапшоты — 2 недели
-- ⏳ Правила для `node_modules`, `.next`, `target`, `.gradle`, etc.
-- ⏳ Профили: Developer, Downloads, Media, System-safe
-- ⏳ Сравнение снапшотов, diff
+- ✅ Правила для `node_modules`, `.next`, `target`, `.gradle`, etc.
+- ✅ Профили: Developer, Downloads, Media, System-safe
+- ✅ Сравнение снапшотов, diff
 
 ### Этап 6: Release 1.0 — 2 недели
 - Собрать и подписать релизы
@@ -148,6 +154,5 @@
 ### Технические долги:
 | Долг | Приоритет | Оценка устранения |
 |------|-----------|-------------------|
-| `crates/scanner` — устаревшая заглушка вне workspace; удалить | P2 | 1ч |
 | `TASKS/scripts/regenerate-kban.sh` не учитывает `status`/`description` и часы; перевести на JSON-парсер | P2 | 2ч |
 | Покрытие CI (`coverage >80%`) пока не измеряется; добавить tarpaulin/llvm-cov по желанию | P2 | 4ч |

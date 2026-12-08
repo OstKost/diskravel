@@ -25,7 +25,7 @@
 - Обработка permissions, symlink, hard links
 - Отмена сканирования + прогресс бар
 
-**Подробнее:** См. [`TASKS/01-scan.json`](../../TASKS/01-scan.json) для задач и `crates/scanner` код.
+**Подробнее:** См. [`TASKS/01-scan.json`](../../TASKS/01-scan.json) для задач и `crates/diskravel-scanner` код.
 
 ---
 

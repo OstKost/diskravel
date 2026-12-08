@@ -1,7 +1,7 @@
 {
   "title": "UI Design System",
   "priority": "P1",
-  "status": "todo",
+  "status": "done",
   "description": "Подготовить design system и базовые UI-макеты: тёмная/светлая темы, компоненты (buttons, inputs), локализация RU/EN.",
   "tasks": [
     "Figma или Figma-like макеты",

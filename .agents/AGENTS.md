@@ -35,5 +35,13 @@
 по умолчанию, permanent delete, dry-run, blocklist системных путей, фраза для
 >10 GiB и JSONL-журнал; интеграция в CLI, TUI и GUI. Задачи: 08, 09.
 
-**Следующий этап:** Etap 5 — developer cleanup (профили `node_modules`,
-`target`, …) и снапшоты/diff; либо задача 18 (docs) и 19 (локализация).
+**Etap 5 — cleanup и снапшоты завершён.** Крейт `diskravel-cleanup`: профили
+`developer`, `downloads`, `media`, `system-safe`, CLI `diskravel cleanup` с
+preview и безопасным `--delete`; JSON-снапшоты и `snapshot diff`. Задачи: 20, 21.
+
+**Документация и локализация завершены.** `docs/INSTALLATION.md`,
+`docs/API.md`, `docs/FAQ.md`, `docs/README.md`; GUI полностью локализован
+RU/EN (`apps/gui/dist/locales/*.json`, переключатель RU/EN). Задачи: 18, 19.
+
+**Следующий этап:** Etap 6 — Release 1.0 (подписанные сборки, security review
+удаления, performance/stability testing).

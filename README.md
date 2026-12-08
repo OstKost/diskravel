@@ -15,6 +15,8 @@
 
 > **Анализ всегда безопасен. Удаление всегда явно подтверждается.**
 
+![Diskravel GUI: стартовый экран с выбором цели и языком RU/EN](docs/images/gui-start.png)
+
 ## Содержание
 
 - [Возможности](#возможности)
@@ -37,18 +39,17 @@
 | **Параллельный сканер** | Обход ФС с настраиваемым числом воркеров, отмена с сохранением частичных результатов, живой прогресс (файлы, путь, скорость, ETA) |
 | **Корректный подсчёт** | Размер на диске и логический размер, число файлов и каталогов, глубина, дедупликация жёстких ссылок |
 | **Безопасный обход** | Symlink/reparse point loops, недоступные каталоги, битые ссылки и исчезающие файлы не роняют скан |
-| **CLI** | `scan`, `top`, `export`, `delete`; человекочитаемый вывод и машинные форматы |
+| **CLI** | `scan`, `top`, `export`, `delete`, `cleanup`, `snapshot`; человекочитаемый вывод и машинные форматы |
 | **TUI** | Навигация по дереву, сортировка, поиск, отметки, Unicode/ASCII treemap, отмена сканирования, удаление с подтверждением |
-| **Desktop GUI** | Tauri + Canvas: treemap с зумом и pan, breadcrumbs, поиск, фильтры, темы, экспорт |
+| **Desktop GUI** | Tauri + Canvas: treemap с зумом и pan, breadcrumbs, поиск, фильтры, темы, локализация RU/EN, экспорт |
 | **Отчёты** | JSON, CSV, Markdown и HTML (с встроенной character-cell treemap) |
 | **Безопасное удаление** | Корзина ОС по умолчанию, permanent delete, dry-run, блок-лист системных путей, фраза для >10 GiB, JSONL-журнал |
+| **Developer cleanup** | Профили `developer`, `downloads`, `media`, `system-safe`: `node_modules`, `target`, `.next`, `.gradle`, `__pycache__`, кэши, архивы, крупные медиа |
+| **Снапшоты и diff** | JSON-снапшоты диска, сравнение до/после с добавленными, удалёнными, выросшими и уменьшившимися путями |
 | **Кроссплатформенность** | Windows, macOS и Linux; учёт особенностей путей, прав и reparse points |
 
 ### В разработке
 
-- Профили очистки для разработчиков: `node_modules`, `target`, `.gradle`,
-  `.m2`, `__pycache__` и другие.
-- Снапшоты и сравнение состояния диска.
 - Быстрый режим NTFS MFT, дубликаты по хешу, HTML-дашборды.
 
 Текущая версия — **alpha (0.1.0)**. Сканер, CLI, TUI, GUI и безопасное
@@ -93,6 +94,9 @@ diskravel-tui ~/Projects
 
 # Сохранить JSON-отчёт
 diskravel export ~/Projects -f json -o report.json
+
+# Найти артефакты сборки, которые можно пересоздать
+diskravel cleanup ~/Projects --profile developer
 ```
 
 Пример вывода `diskravel scan`:
@@ -124,6 +128,9 @@ diskravel scan   <PATH>... [OPTIONS]
 diskravel top    <PATH>... [OPTIONS]
 diskravel export <PATH>... [OPTIONS]
 diskravel delete <PATH>... [OPTIONS]
+diskravel cleanup <PATH>... [OPTIONS]
+diskravel snapshot save <PATH>... [OPTIONS]
+diskravel snapshot diff <BEFORE> <AFTER> [OPTIONS]
 ```
 
 Общие опции источников:
@@ -161,11 +168,68 @@ diskravel delete ~/Downloads/old.iso
 
 # Безвозвратно (для >10 GiB нужна фраза --confirm)
 diskravel delete ~/Downloads/old.iso --permanent --yes
+
+# Очистка: только предпросмотр, затем действие
+diskravel cleanup ~/Projects --profile developer --min-size 104857600
+diskravel cleanup ~/Projects --profile downloads --older-than 30 --json
+diskravel cleanup ~/Projects --profile developer --delete --yes
+
+# Снапшоты: снять состояние до и после изменений, затем сравнить
+diskravel snapshot save ~/Projects -o before.json
+diskravel snapshot save ~/Projects -o after.json
+diskravel snapshot diff before.json after.json --min-delta 1048576
 ```
 
 Форматы отчётов: `json` (полное дерево), `csv` (плоский список для таблиц),
 `markdown` и `html` (сводка + top-N + treemap). `--format` можно не указывать,
 если есть `--output` с известным расширением.
+
+### Developer cleanup
+
+`cleanup` находит пути, которые можно пересоздать, и ничего не удаляет без
+`--delete`:
+
+| Профиль | Что находит |
+|---|---|
+| `developer` | `node_modules`, `target`, `.next`, `.nuxt`, `.gradle`, `.m2`, `__pycache__`, `.venv`, `dist`, `build`, `Pods`, … |
+| `downloads` | архивы, установщики, ISO/IMG, недокачанные файлы |
+| `media` | крупные видео, аудио, PSD и camera raw |
+| `system-safe` | кэши приложений, логи, crash reports, temp/trash |
+
+Кандидаты, попадающие под blocklist удаления, показываются как `protected` и
+никогда не удаляются. Вложенные артефакты не дублируются: найденный
+`node_modules` показывается одной строкой со всем содержимым.
+
+```text
+$ diskravel cleanup ~/Projects --profile developer
+
+Cleanup preview · developer · 2 candidate(s)
+Cleanable: 700.0 KiB · 2 files · 2 dirs
+
+   500.0 KiB  low         Rust build directory          /home/me/Projects/target
+   200.0 KiB  low         Node.js dependencies          /home/me/Projects/node_modules
+preview only: re-run with --delete to move 2 candidate(s) to the trash
+```
+
+### Снапшоты и diff
+
+Снапшот — JSON-слепок дерева с относительными путями. Сравнение показывает,
+что появилось, исчезло, выросло или уменьшилось:
+
+```text
+$ diskravel snapshot diff before.json after.json
+
+Snapshot diff
+Before: 764.0 KiB on disk · 3 files · 5 dirs
+After:  1.0 MiB on disk · 4 files · 5 dirs
+Delta:  +300.0 KiB · +1 files
+Changes: 1 added (300.0 KiB) · 0 removed (0 B) · 0 grew (0 B) · 0 shrunk (0 B) · 0 replaced
+
+    +300.0 KiB  added      /home/me/Projects/node_modules/pkg/b.js
+```
+
+`snapshot save --dirs-only` хранит только каталоги и даёт компактный diff без
+отдельных файлов.
 
 ### TUI
 
@@ -235,6 +299,7 @@ diskravel-tui ~/Projects --plain --top 20
 │  diskravel-fs       OS adapters (paths, xattrs, reparse)    │
 │  diskravel-report   JSON, CSV, Markdown, HTML, treemap      │
 │  diskravel-delete   gates, trash, permanent delete, journal │
+│  diskravel-cleanup  cleanup profiles, snapshots and diff    │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -245,6 +310,7 @@ crates/
   diskravel-scanner    параллельный обход, отмена, прогресс
   diskravel-report     модель отчёта и экспортёры
   diskravel-delete     безопасное удаление, gates и журнал
+  diskravel-cleanup    профили очистки, снапшоты и diff
 apps/
   cli                  бинарник `diskravel`
   tui                  бинарник `diskravel-tui`
@@ -261,8 +327,8 @@ cargo doc --workspace --no-deps
 ```
 
 - CI прогоняет эти проверки на Ubuntu, macOS и Windows.
-- В репозитории **107 тестов**: 104 unit- и integration-теста плюс 3
-  doc-теста.
+- В репозитории **125 тестов**: unit-, integration- и doc-тесты, включая
+  профили очистки, снапшоты и паритет RU/EN-локалей.
 - Демо сканера и отмены:
 
 ```bash
@@ -283,7 +349,7 @@ cargo run -p diskravel-scanner --example cancel -- ~/Projects --delay-ms 100
 | 2 | CLI, TUI, JSON/CSV/Markdown/HTML-отчёты | ✅ |
 | 3 | Desktop GUI (Tauri): treemap, навигация, поиск, фильтры, темы | ✅ |
 | 4 | Безопасное удаление: корзина, gates, журнал | ✅ |
-| 5 | Developer cleanup, снапшоты и diff | ⏳ |
+| 5 | Developer cleanup, снапшоты и diff | ✅ |
 | 6 | Release 1.0: подписанные сборки, автообновления | ⏳ |
 
 Подробный план продукта — в [`.docs/PRD.md`](.docs/PRD.md), текущий канбан —
@@ -314,6 +380,10 @@ cargo run -p diskravel-scanner --example cancel -- ~/Projects --delay-ms 100
 
 | Документ | Содержание |
 |---|---|
+| [`docs/README.md`](docs/README.md) | Индекс документации |
+| [`docs/INSTALLATION.md`](docs/INSTALLATION.md) | Установка на Windows/macOS/Linux, сборка, обновление |
+| [`docs/API.md`](docs/API.md) | Rust API, CLI, JSON-схемы, Tauri-команды |
+| [`docs/FAQ.md`](docs/FAQ.md) | FAQ и troubleshooting |
 | [`.docs/PRD.md`](.docs/PRD.md) | Product Requirements Document |
 | [`.agents/overview.md`](.agents/overview.md) | Обзор продукта |
 | [`.agents/architecture.md`](.agents/architecture.md) | Архитектура и агенты |
@@ -321,10 +391,13 @@ cargo run -p diskravel-scanner --example cancel -- ~/Projects --delay-ms 100
 | [`crates/diskravel-scanner/README.md`](crates/diskravel-scanner/README.md) | Детали сканера и его семантика |
 | [`crates/diskravel-report/README.md`](crates/diskravel-report/README.md) | Форматы отчётов и treemap |
 | [`crates/diskravel-delete/README.md`](crates/diskravel-delete/README.md) | Gates, trash/permanent delete и журнал |
+| [`crates/diskravel-cleanup/README.md`](crates/diskravel-cleanup/README.md) | Профили очистки, снапшоты и diff |
 | [`apps/cli/README.md`](apps/cli/README.md) | Справочник по CLI |
 | [`apps/tui/README.md`](apps/tui/README.md) | Интерфейс и горячие клавиши TUI |
 | [`apps/gui/README.md`](apps/gui/README.md) | Desktop GUI: экраны, Canvas-treemap, команды |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Как контрибьютить |
 | [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) | Правила поведения в сообществе |
+| [`CHANGELOG.md`](CHANGELOG.md) | История изменений |
 | [`TASKS/KANBAN.md`](TASKS/KANBAN.md) | Задачи и прогресс MVP |
 
 ## Платформы

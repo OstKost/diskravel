@@ -50,7 +50,7 @@ DISCOVERY → DESIGN → BUILD MVP → BETA TEST → RELEASE → MONITOR
 ## Build MVP → CI/CD
 
 **Что build:**
-- `crates/scanner` — параллельное сканирование
+- `crates/diskravel-scanner` — параллельное сканирование
 - `apps/tui` — Ratatui интерфейс
 - `crates/cli` — CLI утилита
 

@@ -1,7 +1,7 @@
 {
   "title": "Documentation",
   "priority": "P1",
-  "status": "todo",
+  "status": "done",
   "description": "Создать документацию: README.md, INSTALLATION.md, API docs через cargo doc, FAQ, CONTRIBUTING.md.",
   "tasks": [
     "README.md с установкой и скриншотами",

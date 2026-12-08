@@ -6,6 +6,7 @@ members = [
     "crates/diskravel-scanner",
     "crates/diskravel-report",
     "crates/diskravel-delete",
+    "crates/diskravel-cleanup",
     "apps/cli",
     "apps/tui",
     "apps/gui",
@@ -25,6 +26,7 @@ diskravel-fs = { path = "crates/diskravel-fs" }
 diskravel-scanner = { path = "crates/diskravel-scanner" }
 diskravel-report = { path = "crates/diskravel-report" }
 diskravel-delete = { path = "crates/diskravel-delete" }
+diskravel-cleanup = { path = "crates/diskravel-cleanup" }
 tokio = { version = "1.54", features = [
     "rt",
     "rt-multi-thread",

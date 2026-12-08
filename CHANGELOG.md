@@ -29,10 +29,20 @@
   permanent delete, dry-run, blocklist системных путей, risk scoring, фраза
   `delete permanently` для >10 GiB и JSONL-журнал операций.
 - Команда `diskravel delete` и интерактивное удаление в TUI (`d`/`D`/`x`) и GUI.
+- Профили очистки `diskravel-cleanup`: `developer`, `downloads`, `media`,
+  `system-safe`; поиск `node_modules`, `target`, `.next`, `.gradle`, `.m2`,
+  `__pycache__`, `.venv`, кэшей, архивов, установщиков и крупных медиа.
+- CLI-команда `diskravel cleanup` с preview, `--json`, `--min-size`,
+  `--older-than` и безопасным `--delete` через общие gates.
+- Снапшоты диска: `diskravel snapshot save`, `diskravel snapshot diff`,
+  JSON-формат с относительными путями, `--dirs-only` и top-N изменений.
+- Полная локализация GUI RU/EN (`dist/locales/*.json`, переключатель RU/EN,
+  сохранение выбора в `localStorage`) и тест паритета ключей.
+- Документация: `docs/INSTALLATION.md`, `docs/API.md`, `docs/FAQ.md`,
+  `docs/README.md`, README крейта `diskravel-cleanup`; обновлены README,
+  CLI/GUI README и KANBAN.
 - CI на Ubuntu, macOS и Windows: fmt, clippy, тесты, docs; release-сборки по
   тегам `v*`; Linux-зависимости WebKitGTK для Tauri.
-- Документация: README, CONTRIBUTING, SECURITY, PRD, архитектура, канбан и
-  README для новых крейтов/приложений.
 
 ### Notes
 

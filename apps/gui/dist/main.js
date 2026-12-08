@@ -6,6 +6,77 @@ const listen = window.__TAURI__.event.listen;
 
 const $ = (id) => document.getElementById(id);
 
+/* --------------------------------------------------------------------- i18n */
+
+let messages = {};
+let fallbackMessages = {};
+let currentLang = "en";
+
+const QUICK_LABEL_KEYS = {
+  Home: "quick.home",
+  Downloads: "quick.downloads",
+  Documents: "quick.documents",
+  Desktop: "quick.desktop",
+  Projects: "quick.projects",
+  "Library caches": "quick.caches",
+};
+
+function lookup(source, key) {
+  return String(key)
+    .split(".")
+    .reduce((value, part) => (value && typeof value === "object" ? value[part] : undefined), source);
+}
+
+function t(key, vars = {}) {
+  const template = lookup(messages, key) ?? lookup(fallbackMessages, key) ?? key;
+  return String(template).replace(/\{(\w+)\}/g, (match, name) =>
+    Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : match,
+  );
+}
+
+function applyStaticTranslations() {
+  for (const element of document.querySelectorAll("[data-i18n]")) {
+    element.textContent = t(element.dataset.i18n);
+  }
+  for (const element of document.querySelectorAll("[data-i18n-title]")) {
+    element.title = t(element.dataset.i18nTitle);
+  }
+  for (const element of document.querySelectorAll("[data-i18n-placeholder]")) {
+    element.placeholder = t(element.dataset.i18nPlaceholder);
+  }
+  for (const element of document.querySelectorAll("[data-i18n-aria-label]")) {
+    element.setAttribute("aria-label", t(element.dataset.i18nAriaLabel));
+  }
+}
+
+async function loadLocale(lang) {
+  const response = await fetch(`locales/${lang}.json`, { cache: "no-store" });
+  if (!response.ok) throw new Error(`cannot load locales/${lang}.json (${response.status})`);
+  const loaded = await response.json();
+  if (!loaded || typeof loaded !== "object") throw new Error(`invalid locale ${lang}`);
+  return loaded;
+}
+
+async function setLanguage(lang, { persist = true, rerender = true } = {}) {
+  const next = lang === "ru" ? "ru" : "en";
+  try {
+    fallbackMessages = await loadLocale("en");
+    messages = next === "en" ? fallbackMessages : await loadLocale(next);
+    currentLang = next;
+  } catch (error) {
+    toast(String(error), "error");
+    return;
+  }
+  if (persist) localStorage.setItem("diskravel-lang", currentLang);
+  document.documentElement.lang = currentLang;
+  if ($("btn-lang")) $("btn-lang").textContent = currentLang === "ru" ? "EN" : "RU";
+  applyStaticTranslations();
+  if (rerender && state.report && state.currentPath) renderBrowser();
+  if (rerender && !$("screen-scan").classList.contains("hidden")) {
+    $("scan-title").textContent = t("scan.title");
+  }
+}
+
 const state = {
   report: null,
   nodes: new Map(), // path -> { node, parentPath }
@@ -166,7 +237,7 @@ function renderRecents() {
   if (!recents.length) {
     const empty = document.createElement("p");
     empty.className = "muted tiny";
-    empty.textContent = "No scans yet.";
+    empty.textContent = t("start.no_recents");
     container.append(empty);
     return;
   }
@@ -201,11 +272,11 @@ function scanOptions() {
 async function startScan(path) {
   path = String(path || "").trim();
   if (!path) {
-    toast("Enter a path to scan", "error");
+    toast(t("scan.enter_path"), "error");
     return;
   }
   showScreen("scan");
-  $("scan-title").textContent = "Scanning…";
+  $("scan-title").textContent = t("scan.title");
   $("scan-path").textContent = path;
   $("scan-files").textContent = "0";
   $("scan-bytes").textContent = "0 B";
@@ -218,7 +289,10 @@ async function startScan(path) {
     saveRecent(path, report.totals.size);
     showScreen("browser");
     toast(
-      `Scanned ${report.totals.files.toLocaleString()} files · ${human(report.totals.size)}`,
+      t("scan.toast", {
+        files: report.totals.files.toLocaleString(),
+        size: human(report.totals.size),
+      }),
       "success",
     );
   } catch (error) {
@@ -234,7 +308,7 @@ function updateProgress(progress) {
   $("scan-speed").textContent = Math.round(progress.filesPerSecond || 0).toLocaleString();
   $("scan-errors").textContent = Number(progress.errors || 0).toLocaleString();
   $("scan-current").textContent = progress.currentPath || "";
-  if (progress.cancelled) $("scan-title").textContent = "Cancelling…";
+  if (progress.cancelled) $("scan-title").textContent = t("scan.cancelling");
 }
 
 function setReport(report) {
@@ -339,9 +413,11 @@ function renderBrowser() {
   if (state.selectedPath && !state.nodes.has(state.selectedPath)) state.selectedPath = null;
 
   $("center-title").textContent = state.query && state.globalSearch
-    ? `Search · ${entries.length} hit(s)`
-    : `${state.currentPath} · ${entries.length} entries`;
-  $("list-title").textContent = state.query && state.globalSearch ? "Search results" : directoryName(current) || "Contents";
+    ? t("browser.search_title", { count: entries.length })
+    : t("browser.entries_title", { path: state.currentPath, count: entries.length });
+  $("list-title").textContent = state.query && state.globalSearch
+    ? t("browser.search_results")
+    : directoryName(current) || t("browser.contents");
   $("list-count").textContent = `${entries.length} / ${(current?.children || []).length}`;
 
   renderList(entries);
@@ -390,7 +466,7 @@ function renderList(entries) {
     const empty = document.createElement("p");
     empty.className = "muted tiny";
     empty.style.padding = "14px";
-    empty.textContent = "No entries match the current search and filters.";
+    empty.textContent = t("browser.empty_list");
     container.append(empty);
     return;
   }
@@ -412,7 +488,7 @@ function renderList(entries) {
         : node.symlink
           ? "⤷"
           : "·";
-    icon.title = "Click to mark / unmark";
+    icon.title = t("mark.tooltip");
     icon.addEventListener("click", (event) => {
       event.stopPropagation();
       toggleMark(node.path);
@@ -469,7 +545,7 @@ function navigateTo(path, selectPath) {
 
 function openNode(node) {
   if (!node || node.kind !== "directory") {
-    toast("Only directories can be opened", "");
+    toast(t("toast.only_dirs"), "");
     return;
   }
   navigateTo(node.path, null);
@@ -478,7 +554,7 @@ function openNode(node) {
 function goUp() {
   const parent = parentPathOf(state.currentPath);
   if (!parent) {
-    toast("Already at the scan root", "");
+    toast(t("toast.at_root"), "");
     return;
   }
   const previous = state.currentPath;
@@ -499,22 +575,26 @@ function renderDetails() {
   const node = selectedOrCurrent();
   if (!node) return;
   $("detail-name").textContent = node.depth === 0 ? node.path : node.name;
-  $("detail-kind").textContent = node.kind + (node.skipped ? " · skipped" : "");
+  $("detail-kind").textContent =
+    t(`kind.${node.kind}`) + (node.skipped ? t("details.skipped_suffix") : "");
   $("detail-path").textContent = node.path;
 
   const rows = [
-    ["Size on disk", human(node.size)],
-    ["Apparent size", human(node.apparent_size)],
-    ["Files", (node.files || 0).toLocaleString()],
-    ["Directories", (node.dirs || 0).toLocaleString()],
-    ["Depth", String(node.depth)],
-    ["Modified", formatDate(node.modified_unix)],
-    ["Hidden", node.hidden ? "yes" : "no"],
-    ["Symlink", node.symlink ? "yes" : "no"],
-    ["Hard-link duplicate", node.hard_link_duplicate ? "yes" : "no"],
-    ["Skipped", node.skipped ? "yes" : "no"],
+    [t("details.size_on_disk"), human(node.size)],
+    [t("details.apparent_size"), human(node.apparent_size)],
+    [t("details.files"), (node.files || 0).toLocaleString()],
+    [t("details.directories"), (node.dirs || 0).toLocaleString()],
+    [t("details.depth"), String(node.depth)],
+    [t("details.modified"), formatDate(node.modified_unix)],
+    [t("details.hidden"), t(node.hidden ? "details.yes" : "details.no")],
+    [t("details.symlink"), t(node.symlink ? "details.yes" : "details.no")],
+    [
+      t("details.hard_link_duplicate"),
+      t(node.hard_link_duplicate ? "details.yes" : "details.no"),
+    ],
+    [t("details.skipped"), t(node.skipped ? "details.yes" : "details.no")],
   ];
-  if (node.issue) rows.push(["Issue", `${node.issue.kind}: ${node.issue.message}`]);
+  if (node.issue) rows.push([t("details.issue"), `${node.issue.kind}: ${node.issue.message}`]);
 
   const meta = $("detail-meta");
   meta.replaceChildren();
@@ -534,13 +614,16 @@ function renderDetails() {
     issues.classList.add("hidden");
   }
 
-  $("btn-mark").textContent = state.marked.has(node.path) ? "Unmark" : "Mark";
+  $("btn-mark").textContent = t(state.marked.has(node.path) ? "details.unmark" : "details.mark");
   $("btn-open").disabled = node.kind !== "directory";
 
   const totals = state.report.totals;
-  $("totals-line").textContent =
-    `${human(totals.size)} · ${totals.files.toLocaleString()} files · ` +
-    `${totals.dirs.toLocaleString()} dirs · ${totals.issues.toLocaleString()} issues`;
+  $("totals-line").textContent = t("details.totals", {
+    size: human(totals.size),
+    files: totals.files.toLocaleString(),
+    dirs: totals.dirs.toLocaleString(),
+    issues: totals.issues.toLocaleString(),
+  });
 }
 
 function toggleMark(path) {
@@ -709,10 +792,20 @@ function hitTest(x, y) {
 
 /* -------------------------------------------------------------- delete flow */
 
+function deleteStats(outcome) {
+  const removed = outcome.results.filter(
+    (result) => result.status === "trashed" || result.status === "deleted",
+  );
+  return {
+    count: removed.length,
+    bytes: removed.reduce((sum, result) => sum + (result.size || 0), 0),
+  };
+}
+
 async function openDelete(permanent) {
   const targets = deleteTargets();
   if (!targets.length) {
-    toast("Select or mark something first", "error");
+    toast(t("delete.select_first"), "error");
     return;
   }
   try {
@@ -728,7 +821,7 @@ async function openDelete(permanent) {
 }
 
 function renderDeleteModal(plan, permanent) {
-  $("delete-title").textContent = permanent ? "Delete permanently?" : "Move to trash?";
+  $("delete-title").textContent = t(permanent ? "delete.permanent_title" : "delete.trash_title");
   $("delete-results").classList.add("hidden");
   $("delete-results").replaceChildren();
 
@@ -738,8 +831,7 @@ function renderDeleteModal(plan, permanent) {
   if (permanent) {
     const warning = document.createElement("div");
     warning.className = "warning-box";
-    warning.textContent =
-      "Permanent deletion cannot be undone and does not use the operating system trash.";
+    warning.textContent = t("delete.warning_permanent");
     body.append(warning);
   }
 
@@ -748,9 +840,9 @@ function renderDeleteModal(plan, permanent) {
   const risks = plan.targets.map((target) => target.risk);
   const highest = ["low", "medium", "high", "critical"].filter((risk) => risks.includes(risk)).pop() || "low";
   for (const [label, value] of [
-    ["Total size", human(plan.total_size)],
-    ["Files / dirs", `${plan.total_files} / ${plan.total_dirs}`],
-    ["Highest risk", highest],
+    [t("delete.total_size"), human(plan.total_size)],
+    [t("delete.files_dirs"), `${plan.total_files} / ${plan.total_dirs}`],
+    [t("delete.highest_risk"), t(`risk.${highest}`)],
   ]) {
     const stat = document.createElement("div");
     stat.className = "stat";
@@ -772,7 +864,7 @@ function renderDeleteModal(plan, permanent) {
     const path = document.createElement("span");
     path.textContent = target.path;
     const size = document.createElement("span");
-    size.textContent = target.blocked ? "blocked" : human(target.size);
+    size.textContent = target.blocked ? t("delete.blocked") : human(target.size);
     item.append(path, size);
     list.append(item);
     if (target.blocked) {
@@ -796,7 +888,7 @@ function renderDeleteModal(plan, permanent) {
     phrase.className = "phrase";
     const label = document.createElement("p");
     label.className = "tiny";
-    label.textContent = `Type “${plan.phrase}” to unlock permanent deletion of this volume.`;
+    label.textContent = t("delete.phrase_label", { phrase: plan.phrase });
     const input = document.createElement("input");
     input.id = "phrase-input";
     input.placeholder = plan.phrase;
@@ -807,7 +899,7 @@ function renderDeleteModal(plan, permanent) {
 
   const confirm = $("btn-delete-confirm");
   confirm.disabled = plan.blocked > 0 || !plan.executable;
-  confirm.textContent = permanent ? "Delete permanently" : "Move to trash";
+  confirm.textContent = t(permanent ? "delete.delete_permanent" : "delete.move_trash");
   $("btn-dry-run").disabled = false;
 }
 
@@ -825,11 +917,12 @@ async function runDelete(dryRun) {
     });
     renderDeleteResults(outcome);
     if (!dryRun) {
+      const stats = deleteStats(outcome);
       const failures = outcome.results.filter(
         (result) => result.status === "failed" || result.status === "blocked",
       ).length;
-      if (failures) toast(`${failures} target(s) failed; see the details`, "error");
-      else toast(`Removed ${outcome.deleted} target(s)`, "success");
+      if (failures) toast(t("delete.failed_targets", { count: failures }), "error");
+      else toast(t("delete.removed_toast", { count: stats.count }), "success");
       await refreshAfterDelete(outcome);
     }
   } catch (error) {
@@ -843,10 +936,17 @@ function renderDeleteResults(outcome) {
   const box = $("delete-results");
   box.replaceChildren();
   box.classList.remove("hidden");
+  const stats = deleteStats(outcome);
   const title = document.createElement("strong");
   title.textContent = outcome.dry_run
-    ? `Dry run: ${outcome.results.length} target(s), ${human(outcome.total_size)}`
-    : `Freed ${human(outcome.freed_bytes)} · ${outcome.deleted} removed`;
+    ? t("delete.dry_run_result", {
+        count: outcome.results.length,
+        size: human(outcome.total_size),
+      })
+    : t("delete.freed", {
+        size: human(stats.bytes),
+        count: stats.count,
+      });
   box.append(title);
   for (const result of outcome.results) {
     const line = document.createElement("div");
@@ -854,14 +954,15 @@ function renderDeleteResults(outcome) {
     const path = document.createElement("span");
     path.textContent = result.path;
     const status = document.createElement("span");
-    status.textContent = result.message ? `${result.status} · ${result.message}` : result.status;
+    const statusLabel = t(`status.${result.status}`);
+    status.textContent = result.message ? `${statusLabel} · ${result.message}` : statusLabel;
     line.append(path, status);
     box.append(line);
   }
   if (outcome.journal_error) {
     const error = document.createElement("p");
     error.className = "tiny";
-    error.textContent = `Journal error: ${outcome.journal_error}`;
+    error.textContent = t("delete.journal_error", { error: outcome.journal_error });
     box.append(error);
   }
   $("btn-dry-run").disabled = false;
@@ -900,7 +1001,7 @@ async function exportAs(format) {
     const extension = { json: "json", csv: "csv", markdown: "md", html: "html" }[format] || "txt";
     const type = { json: "application/json", csv: "text/csv", markdown: "text/markdown", html: "text/html" }[format] || "text/plain";
     download(`diskravel-report.${extension}`, content, type);
-    toast(`Exported ${format} report`, "success");
+    toast(t("toast.exported", { format }), "success");
   } catch (error) {
     toast(String(error), "error");
   }
@@ -942,6 +1043,9 @@ function bindEvents() {
   });
   $("btn-cancel").addEventListener("click", () => invoke("cancel_scan"));
   $("btn-theme").addEventListener("click", toggleTheme);
+  $("btn-lang").addEventListener("click", () => {
+    setLanguage(currentLang === "ru" ? "en" : "ru");
+  });
   $("btn-help").addEventListener("click", () => $("help-modal").classList.remove("hidden"));
   $("btn-help-close").addEventListener("click", () => $("help-modal").classList.add("hidden"));
   $("btn-rescan").addEventListener("click", () => {
@@ -1040,7 +1144,11 @@ function bindEvents() {
       tooltip.classList.add("hidden");
       return;
     }
-    tooltip.textContent = `${rect.path}\n${human(rect.size)} · ${(rect.files || 0).toLocaleString()} files`;
+    tooltip.textContent = t("toast.tooltip", {
+      path: rect.path,
+      size: human(rect.size),
+      files: (rect.files || 0).toLocaleString(),
+    });
     tooltip.classList.remove("hidden");
     const wrap = $("canvas-wrap");
     const x = Math.min(point.x + 14, wrap.clientWidth - tooltip.offsetWidth - 8);
@@ -1205,6 +1313,11 @@ function handleKey(event) {
 /* --------------------------------------------------------------------- init */
 
 async function init() {
+  const savedLang = localStorage.getItem("diskravel-lang");
+  const preferredLang =
+    savedLang || ((navigator.language || "").toLowerCase().startsWith("ru") ? "ru" : "en");
+  await setLanguage(preferredLang, { persist: false, rerender: false });
+
   const savedTheme = localStorage.getItem("diskravel-theme");
   const preferred = window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark";
   applyTheme(savedTheme || preferred);
@@ -1222,14 +1335,16 @@ async function init() {
     for (const quick of initial.quickPaths) {
       const button = document.createElement("button");
       button.className = "chip";
-      button.textContent = quick.label;
+      button.textContent = QUICK_LABEL_KEYS[quick.label]
+        ? t(QUICK_LABEL_KEYS[quick.label])
+        : quick.label;
       button.title = quick.path;
       button.addEventListener("click", () => startScan(quick.path));
       container.append(button);
     }
     await listen("scan-progress", (event) => updateProgress(event.payload || {}));
   } catch (error) {
-    toast(`GUI bridge unavailable: ${error}`, "error");
+    toast(t("toast.bridge_unavailable", { error }), "error");
   }
 }
 

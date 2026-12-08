@@ -12,7 +12,7 @@
 ## Структура
 
 ```
-crates/scanner/src/
+crates/diskravel-scanner/src/
 ├── lib.rs            // Параллельный сканер
 ├── progress.rs       // Прогресс бар сканирования
 ├── adaptors/
