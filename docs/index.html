@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Diskravel 1.2 — see the structure behind your storage</title>
   <meta name="description" content="Diskravel 1.2 — кроссплатформенный анализатор диска на Rust. Новый GUI: Mosaic, Folders, Radial и Dots, glass/neumorphic темы, безопасное удаление, TUI и CLI.">
-  <link rel="icon" href="images/gui-treemap.png">
+  <link rel="icon" type="image/svg+xml" href="images/diskravel-icon.svg">
+  <link rel="apple-touch-icon" href="images/apple-touch-icon.png">
   <style>
     :root {
       color-scheme: dark;
@@ -86,13 +87,9 @@
     }
     .brand { display: flex; align-items: center; gap: 10px; font-weight: 750; letter-spacing: .2px; }
     .brand-mark {
-      display: grid; place-items: center;
-      width: 30px; height: 30px; border-radius: 50%;
-      color: #04121a; font-size: 17px;
-      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      width: 30px; height: 30px; border-radius: 8px; display: block;
       box-shadow: 0 0 26px rgba(78, 231, 196, 0.35);
     }
-    html[data-theme="light"] .brand-mark { color: #fff; }
     nav { margin-left: auto; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
     nav a { color: var(--muted); font-size: .9rem; }
     nav a:hover { color: var(--text); text-decoration: none; }
@@ -262,7 +259,7 @@
 <body>
   <header class="site">
     <div class="wrap">
-      <a class="brand" href="#top"><span class="brand-mark">◔</span><span>Diskravel</span></a>
+      <a class="brand" href="#top"><img class="brand-mark" src="images/diskravel-icon.svg" alt="" width="30" height="30"><span>Diskravel</span></a>
       <nav>
         <a href="#modes">Режимы</a>
         <a href="#features">Возможности</a>
