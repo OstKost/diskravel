@@ -1,0 +1,25 @@
+{
+  "title": "F-10: Отмена активного сканирования",
+  "priority": "P0",
+  "status": "done",
+  "description": "Пользователь может отменить текущее сканирование в любой момент. Graceful shutdown scanner с сохранением обработанных данных.",
+  "tasks": [
+    "tokio::select для отмены",
+    "Сигнал через channel/cancel token",
+    "Сохранение прогресса",
+    "GUI/TUI кнопка 'Остановить'"
+  ],
+  "acceptance_criteria": [
+    "Отмена за <100ms запросив",
+    "Пользователь видит сколько файлов обработано",
+    "Результат частичного скана сохраняются",
+    "Thread-safe stop"
+  ],
+  "links_to_files": [
+    "crates/diskravel-scanner/src/lib.rs",
+    "crates/diskravel-scanner/src/walk.rs",
+    "crates/diskravel-scanner/tests/scan.rs"
+  ],
+  "estimated_hours": 8,
+  "created_at": "2026-12-02"
+}

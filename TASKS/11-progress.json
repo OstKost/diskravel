@@ -1,0 +1,25 @@
+{
+  "title": "F-11: Прогресс сканирования",
+  "priority": "P0",
+  "status": "done",
+  "description": "Отображение прогресса: обработанные файлы, текущий путь, скорость обработки (files/sec), оценка времени до конца (ETA).",
+  "tasks": [
+    "Progress bar в GUI",
+    "Текстовый прогресс в TUI",
+    "Обновление <2x/сек для плавности",
+    "ETA с учётом текущей скорости"
+  ],
+  "acceptance_criteria": [
+    "Прогресс обновляется плавно (<50ms delay)",
+    "GUI: прогресс-бар + текстовые метки",
+    "TUI: spinbar + ETA в заголовке",
+    "Обнуление при старте нового скана"
+  ],
+  "links_to_files": [
+    "crates/diskravel-scanner/src/progress.rs",
+    "crates/diskravel-scanner/tests/scan.rs",
+    "crates/diskravel-scanner/examples/scan.rs"
+  ],
+  "estimated_hours": 10,
+  "created_at": "2026-12-02"
+}

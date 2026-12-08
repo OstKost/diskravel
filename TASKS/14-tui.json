@@ -1,0 +1,21 @@
+{
+  "title": "F-14: TUI режим",
+  "priority": "P0",
+  "status": "todo",
+  "description": "Реализовать полный терминальный интерфейс на Ratatui + crossterm. Левая панель: дерево каталогов. Центр: ASCII treemap/гистограмма. Правая панель: метаданные.",
+  "tasks": [
+    "Ratatui layout (Left/Center/Right panes)",
+    "ASCII treemap или unicode block chars",
+    "Hotkeys: j/k, Enter, Backspace, Space, d, s, /, q",
+    "Non-interactive режим для CI"
+  ],
+  "acceptance_criteria": [
+    "Работает на Windows Terminal/macOS Terminal/Linux terminals",
+    "Все hotkeys реализованы и документированы",
+    "Текст не выходит за рамки терминала",
+    "Поддержка SSH sessions"
+  ],
+  "links_to_files": ["skills/tui.md"],
+  "estimated_hours": 32,
+  "created_at": "2026-12-02"
+}

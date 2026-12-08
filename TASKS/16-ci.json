@@ -1,0 +1,20 @@
+{
+  "title": "CI/CD pipeline",
+  "priority": "P0",
+  "status": "todo",
+  "description": "Настроить GitHub Actions для builds, tests, lints. Матрисы: Windows (latest/stable), macOS (latest/monterey/ventura), Linux (Ubuntu LTS). Release с binaries.",
+  "tasks": [
+    "GitHub Actions workflow",
+    "Cargo test, clippy, fmt",
+    "Cross-platform build",
+    "Binary release upload"
+  ],
+  "acceptance_criteria": [
+    "CI проходит на всех платформах",
+    "Fail-fast на ошибках",
+    "Release binaries для каждой ОС",
+    "Coverage >80% в тестах"
+  ],
+  "estimated_hours": 16,
+  "created_at": "2026-12-02"
+}

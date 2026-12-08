@@ -1,0 +1,21 @@
+[package]
+name = "diskravel-scanner"
+description = "Parallel, cancellable filesystem scanner for Diskravel"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+diskravel-core.workspace = true
+diskravel-fs.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"

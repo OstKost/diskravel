@@ -1,0 +1,25 @@
+{
+  "title": "F-15: Кроссплатформенное ядро",
+  "priority": "P0",
+  "status": "done",
+  "description": "Сканирование файловых систем Windows (NTFS, junctions, reparse points), macOS (APFS/HFS+, extended attributes), Linux (ext4, btrfs, xfs). Платформенные адаптеры.",
+  "tasks": [
+    "Platform-specific FS adapters",
+    "Windows: Handle репозити пунктов, junctions",
+    "macOS: extended attributes, symlinks",
+    "Linux: permissions, selinux/apparmor check"
+  ],
+  "acceptance_criteria": [
+    "Одинаковый API на всех платформах",
+    "Ошибки платформ специфичные не падают процесс",
+    "NTFS MFT быстрый режим опционально MVP+",
+    "Test coverage >80% для FS adapters"
+  ],
+  "links_to_files": [
+    "crates/diskravel-fs/src/platform.rs",
+    "crates/diskravel-fs/src/lib.rs",
+    "crates/diskravel-scanner/src/walk.rs"
+  ],
+  "estimated_hours": 24,
+  "created_at": "2026-12-02"
+}

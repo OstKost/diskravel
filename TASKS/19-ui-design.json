@@ -1,0 +1,20 @@
+{
+  "title": "UI Design System",
+  "priority": "P1",
+  "status": "todo",
+  "description": "Подготовить design system и базовые UI-макеты: тёмная/светлая темы, компоненты (buttons, inputs), локализация RU/EN.",
+  "tasks": [
+    "Figma или Figma-like макеты",
+    "Цветовая палитра + компоненты",
+    "RU/EN locales JSON files",
+    "Tauri/Tauri icon set"
+  ],
+  "acceptance_criteria": [
+    "Темы переключаются корректно",
+    "Локализация полная (RU+EN)",
+    "Компоненты атомарные",
+    "Иконки консистентные"
+  ],
+  "estimated_hours": 24,
+  "created_at": "2026-12-02"
+}

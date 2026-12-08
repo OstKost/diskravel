@@ -1,0 +1,22 @@
+{
+  "title": "Monorepo skeleton",
+  "priority": "P0",
+  "status": "todo",
+  "description": "Подготовка структуры monorepo: root Cargo.toml, workspace crates, apps/, skills/. Создать все необходимые файлы Rust проекта и configs.",
+  "tasks": [
+    "Рабочая структура monorepo",
+    "Root workspace manifest",
+    "Примеры Cargo.toml для каждого crate",
+    ".gitignore, .editorconfig",
+    "README.md в корне"
+  ],
+  "acceptance_criteria": [
+    "`cargo check` проходит без ошибок",
+    "Структура соответствует PRD разделу 10",
+    "Все зависимости доступны через cargo update",
+    "Docs README читаем и актуален"
+  ],
+  "links_to_files": ["crates/", "apps/"],
+  "estimated_hours": 8,
+  "created_at": "2026-12-02"
+}

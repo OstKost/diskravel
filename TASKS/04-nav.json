@@ -1,0 +1,20 @@
+{
+  "title": "F-04: Навигация по иерархии",
+  "priority": "P0",
+  "status": "todo",
+  "description": "Пользователь может входить в каталог, возвращаться назад, видеть breadcrumb navigation. Поддержка истории пути.",
+  "tasks": [
+    "Breadcrumb компонент (React/Tauri)",
+    "История навигации (stack)",
+    "Клавиатурные горячие клавиши",
+    "TUI: backspace как возврат"
+  ],
+  "acceptance_criteria": [
+    "Возврат в родительский каталог за <100мс",
+    "Breadcrumb показывает путь к root",
+    "Hotkeys работают в GUI и TUI"
+  ],
+  "links_to_files": ["skills/nav.tsx"],
+  "estimated_hours": 12,
+  "created_at": "2026-12-02"
+}

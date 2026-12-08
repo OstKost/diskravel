@@ -1,0 +1,21 @@
+{
+  "title": "F-12: Экспорт отчётов",
+  "priority": "P1",
+  "status": "todo",
+  "description": "Экспорт результатов сканирования в JSON (полный), CSV (для Excel/Google Sheets), Markdown. Опционально HTML/Markdown отчёты с treemap изображением.",
+  "tasks": [
+    "JSON export: полное дерево + топ-N",
+    "CSV export: плоский список с иерархией вложенности",
+    "Markdown/HTML report генерация",
+    "CLI команда `diskravel export`"
+  ],
+  "acceptance_criteria": [
+    "JSON экспортирует все обработанные данные",
+    "CSV читабельный в spreadsheet приложениях",
+    "Markdown с ASCII treemap для CLI/TUI",
+    "HTML report с embed treemap (опционально)"
+  ],
+  "links_to_files": ["skills/report-generator.md"],
+  "estimated_hours": 12,
+  "created_at": "2026-12-02"
+}

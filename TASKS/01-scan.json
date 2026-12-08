@@ -1,0 +1,25 @@
+{
+  "title": "F-01: Сканирование диска, каталога или нескольких путей",
+  "priority": "P0",
+  "status": "done",
+  "description": "Реализовать базовое параллельное сканирование файловой системы. Поддержка входных путей: диск (/), каталог (/usr), multiple paths (array). Обработка ошибок доступа, symlink (follow/not follow)",
+  "tasks": [
+    "Дизайн API scan(path, options)",
+    "Параллельный обход через tokio",
+    "Обработка permissions и ошибок",
+    "Прогресс бар"
+  ],
+  "acceptance_criteria": [
+    "Сканирование 512 ГБ SSD за ≤15 сек",
+    "Работает на Windows/macOS/Linux",
+    "Ошибки доступа не падают процесс"
+  ],
+  "links_to_files": [
+    "crates/diskravel-scanner/src/lib.rs",
+    "crates/diskravel-scanner/src/walk.rs",
+    "crates/diskravel-scanner/tests/scan.rs",
+    "crates/diskravel-scanner/examples/scan.rs"
+  ],
+  "estimated_hours": 24,
+  "created_at": "2026-12-02"
+}

@@ -1,0 +1,21 @@
+{
+  "title": "Documentation",
+  "priority": "P1",
+  "status": "todo",
+  "description": "Создать документацию: README.md, INSTALLATION.md, API docs через cargo doc, FAQ, CONTRIBUTING.md.",
+  "tasks": [
+    "README.md с установкой и скриншотами",
+    "INSTALLATION.md (Windows/macOS/Linux)",
+    "API docs via cargo doc",
+    "FAQ + Troubleshooting",
+    "Contributing guide"
+  ],
+  "acceptance_criteria": [
+    "Документация актуальна к версии",
+    "Скриншоты из реальных приложений",
+    "FAQ по известным проблемам",
+    "Onboarding для новых разработчиков"
+  ],
+  "estimated_hours": 12,
+  "created_at": "2026-12-02"
+}

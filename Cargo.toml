@@ -1,0 +1,31 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/diskravel-core",
+    "crates/diskravel-fs",
+    "crates/diskravel-scanner",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT OR Apache-2.0"
+authors = ["Diskravel contributors"]
+repository = "https://github.com/diskravel/diskravel"
+
+[workspace.dependencies]
+diskravel-core = { path = "crates/diskravel-core" }
+diskravel-fs = { path = "crates/diskravel-fs" }
+diskravel-scanner = { path = "crates/diskravel-scanner" }
+tokio = { version = "1.54", features = ["rt", "rt-multi-thread", "sync", "time", "macros"] }
+tokio-util = "0.7.20"
+tempfile = "3.27"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+[profile.dev]
+# Scanning tests create many small files; debug optimizations keep them fast.
+opt-level = 1

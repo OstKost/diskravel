@@ -1,0 +1,12 @@
+[package]
+name = "diskravel-core"
+description = "Core data model and in-memory index for Diskravel"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"
