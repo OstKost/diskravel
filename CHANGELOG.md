@@ -5,6 +5,19 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии следуют [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [1.2.0] — 2026-12-08
+
+Новая иконка приложения.
+
+### Changed
+
+- Новый знак Diskravel — **Solid Rings**: три сплошных кольца с разрывами,
+  мятный и синий акценты на тёмно-синем фоне. Исходник —
+  `logo-concepts/06-solid-rings.svg`; вариант `10-dot-matrix.svg` оставлен
+  как альтернатива.
+- Пересобраны `apps/gui/icons/`: PNG 32/64/128/256/512, `icon.ico` и
+  `icon.icns`; `tauri.conf.json` подключает полный набор размеров.
+
 ## [1.1.0] — 2026-12-08
 
 Редизайн desktop GUI и новая визуальная модель центральной сцены.

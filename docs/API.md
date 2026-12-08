@@ -411,7 +411,7 @@ symlink. `diff` в человекочитаемом режиме показыв�
 ```json
 {
   "tool": "diskravel",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "generated_at_unix": 1790000000,
   "source_paths": ["/home/me/Projects"],
   "elapsed_ms": 840,
@@ -511,7 +511,7 @@ symlink. `diff` в человекочитаемом режиме показыв�
 ```json
 {
   "tool": "diskravel",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "generated_at_unix": 1790000000,
   "source_paths": ["/home/me/Projects"],
   "profiles": ["developer"],
@@ -555,7 +555,7 @@ symlink. `diff` в человекочитаемом режиме показыв�
 ```json
 {
   "tool": "diskravel",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "created_at_unix": 1790000000,
   "source_paths": ["/home/me"],
   "options": { "include_files": true },
@@ -645,7 +645,7 @@ symlink. `diff` в человекочитаемом режиме показыв�
 
 ## 5. Совместимость
 
-- Версия workspace — `1.1.0`; публичный API следует SemVer. Обратнонесовместимые изменения — только в мажорной версии.
+- Версия workspace — `1.2.0`; публичный API следует SemVer. Обратнонесовместимые изменения — только в мажорной версии.
 - JSON-поля используют `snake_case`; новые поля могут добавляться без
   изменения существующих.
 - `serde`-структуры отчётов и снапшотов не помечены `deny_unknown_fields`,

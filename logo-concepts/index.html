@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>Diskravel — иконка</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 48px 32px 72px;
+    background: radial-gradient(circle at 50% 0%, #0c1d3f 0%, #060b18 55%, #03060d 100%);
+    color: #e7f1ff;
+    font: 15px/1.5 -apple-system, "Segoe UI", Inter, sans-serif;
+  }
+  header { max-width: 760px; margin: 0 auto 36px; }
+  h1 { margin: 0 0 8px; font-size: 30px; letter-spacing: -0.02em; }
+  p.lead { margin: 0; color: #8fa6c4; max-width: 640px; }
+  .badges { margin-top: 16px; display: flex; gap: 10px; flex-wrap: wrap; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 6px 12px; border-radius: 999px; font-size: 12.5px;
+    background: rgba(78, 231, 196, 0.08);
+    border: 1px solid rgba(78, 231, 196, 0.25); color: #bfefdf;
+  }
+  .swatch { width: 12px; height: 12px; border-radius: 4px; }
+  .grid {
+    max-width: 760px; margin: 0 auto;
+    display: grid; gap: 22px;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  }
+  figure {
+    margin: 0; padding: 22px 22px 20px; border-radius: 22px;
+    background: linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0.015));
+    border: 1px solid rgba(255,255,255,0.08);
+    box-shadow: 0 24px 60px -32px rgba(0,0,0,0.9);
+  }
+  figure.final { border-color: rgba(78, 231, 196, 0.45); }
+  figure img { width: 100%; aspect-ratio: 1; display: block; border-radius: 26px; }
+  figcaption { margin-top: 16px; }
+  .name { font-weight: 650; font-size: 16px; }
+  .desc { color: #8fa6c4; font-size: 13.5px; margin-top: 4px; }
+  code { color: #7af7dc; font-size: 12px; }
+  .sizes { display: flex; align-items: flex-end; gap: 12px; margin-top: 14px; }
+  .sizes img { border-radius: 6px; }
+  .note { max-width: 760px; margin: 36px auto 0; color: #6f88a8; font-size: 13px; }
+</style>
+<header>
+  <h1>Diskravel — иконка приложения</h1>
+  <p class="lead">Финальный знак — 06 Solid Rings; вариант 10 Dot Matrix оставлен как альтернатива. Вектор 1024×1024, без текста.</p>
+  <div class="badges">
+    <span class="badge"><span class="swatch" style="background:#060b18"></span>#060B18</span>
+    <span class="badge"><span class="swatch" style="background:#4ee7c4"></span>#4EE7C4</span>
+    <span class="badge"><span class="swatch" style="background:#0f7bff"></span>#0F7BFF</span>
+  </div>
+</header>
+<main class="grid">
+  <figure class="final">
+    <img src="06-solid-rings.svg" alt="Solid Rings · выбрана">
+    <figcaption>
+      <div class="name">Solid Rings · выбрана</div>
+      <div class="desc">Финальная иконка: три сплошных кольца с разрывами, жирный «прицел» — читается в 16 px.</div>
+      <div class="sizes">
+        <img src="06-solid-rings.svg" width="16" height="16" alt="">
+        <img src="06-solid-rings.svg" width="32" height="32" alt="">
+        <img src="06-solid-rings.svg" width="64" height="64" alt="">
+        <span><code>06-solid-rings.svg</code></span>
+      </div>
+    </figcaption>
+  </figure>
+  <figure>
+    <img src="10-dot-matrix.svg" alt="Dot Matrix · альтернатива">
+    <figcaption>
+      <div class="name">Dot Matrix · альтернатива</div>
+      <div class="desc">Только точки в концентрических кольцах — отсылка к режиму Dots.</div>
+      <div class="sizes">
+        <img src="10-dot-matrix.svg" width="16" height="16" alt="">
+        <img src="10-dot-matrix.svg" width="32" height="32" alt="">
+        <img src="10-dot-matrix.svg" width="64" height="64" alt="">
+        <span><code>10-dot-matrix.svg</code></span>
+      </div>
+    </figcaption>
+  </figure>
+</main>
+<p class="note">Готовые PNG/ICO/ICNS лежат в <code>apps/gui/icons/</code>. Пересобрать SVG: <code>node _generate.mjs</code>.</p>
+</html>

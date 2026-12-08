@@ -1,6 +1,6 @@
-# Release 1.1 — чек-лист и процесс
+# Release 1.2 — чек-лист и процесс
 
-Документ описывает, как из тега `v1.1.0` получается проверяемый релиз для
+Документ описывает, как из тега `v1.2.0` получается проверяемый релиз для
 Windows, macOS и Linux, как включить подписание и как проверить артефакты.
 
 ## 1. Что входит в релиз
@@ -23,8 +23,8 @@ cargo build --release --locked -p diskravel-cli -p diskravel-tui -p diskravel-gu
 ## 2. Чек-лист перед тегом
 
 - [ ] `Cargo.toml` (`workspace.package.version`) и
-      `apps/gui/tauri.conf.json` содержат `1.1.0`.
-- [ ] `CHANGELOG.md` содержит раздел `## [1.1.0]` с датой и без `Unreleased`.
+      `apps/gui/tauri.conf.json` содержат `1.2.0`.
+- [ ] `CHANGELOG.md` содержит раздел `## [1.2.0]` с датой и без `Unreleased`.
 - [ ] `cargo fmt --all -- --check` проходит.
 - [ ] `cargo clippy --workspace --all-targets -- -D warnings` проходит.
 - [ ] `cargo test --workspace` проходит (включая security- и locale-тесты).
@@ -36,8 +36,8 @@ cargo build --release --locked -p diskravel-cli -p diskravel-tui -p diskravel-gu
 ## 3. Тег и публикация
 
 ```bash
-git tag -a v1.1.0 -m "Diskravel 1.1.0"
-git push origin v1.1.0
+git tag -a v1.2.0 -m "Diskravel 1.2.0"
+git push origin v1.2.0
 ```
 
 Тег запускает job `release` в `.github/workflows/ci.yml`:
@@ -77,7 +77,7 @@ Job импортирует сертификат во временную keychain
 `APPLE_ID`, `APPLE_TEAM_ID` и `APPLE_APP_PASSWORD`:
 
 ```bash
-ditto -c -k --keepParent dist/diskravel-1.1.0-macos.zip notarize.zip
+ditto -c -k --keepParent dist/diskravel-1.2.0-macos.zip notarize.zip
 xcrun notarytool submit notarize.zip --apple-id "$APPLE_ID" \
   --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
 ```
@@ -148,7 +148,7 @@ FILES=100000 DIRS=500 MAX_SECONDS=30 RUNS=5 scripts/perf-smoke.sh
 
 ## 8. Закрытая бета
 
-Бета идёт после зелёного `v1.1.0-rc.1` и до финального тега.
+Бета идёт после зелёного `v1.2.0-rc.1` и до финального тега.
 
 | Шаг | Критерий выхода |
 |---|---|
