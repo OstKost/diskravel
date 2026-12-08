@@ -302,6 +302,13 @@ mod tests {
         Browser::new(index()).unwrap()
     }
 
+    fn current(browser: &Browser) -> PathBuf {
+        browser
+            .index
+            .path_of(browser.node)
+            .expect("current directory path")
+    }
+
     #[test]
     fn default_sort_is_by_size() {
         let browser = browser();
@@ -318,9 +325,9 @@ mod tests {
         let mut browser = browser();
         browser.cursor = 2; // sub
         assert!(browser.enter());
-        assert_eq!(browser.current_path(), "/root/sub");
+        assert_eq!(current(&browser), Path::new("/root/sub"));
         assert!(browser.back());
-        assert_eq!(browser.current_path(), "/root");
+        assert_eq!(current(&browser), Path::new("/root"));
         assert_eq!(browser.cursor, 2);
     }
 
@@ -328,7 +335,7 @@ mod tests {
     fn files_cannot_be_entered() {
         let mut browser = browser();
         assert!(!browser.enter());
-        assert_eq!(browser.current_path(), "/root");
+        assert_eq!(current(&browser), Path::new("/root"));
     }
 
     #[test]
