@@ -109,6 +109,14 @@ const state = {
   plan: null,
   deleteTargets: [],
   deletePermanent: false,
+  scanning: false,
+  liveRenderTimer: null,
+  liveLimit: 30,
+  liveBatches: new Set(),
+  livePending: new Map(),
+  liveNext: 1,
+  streamComplete: true,
+  scanGeneration: 0,
 };
 
 let paletteCache = null;
@@ -370,7 +378,22 @@ async function startScan(path) {
     toast(t("scan.enter_path"), "error");
     return;
   }
-  showScreen("scan");
+  if (state.scanning) return;
+  state.scanning = true;
+  const scanId = String(++state.scanGeneration);
+  state.streamComplete = true;
+  state.liveBatches.clear();
+  state.livePending.clear();
+  state.liveNext = 1;
+  $("scan-incomplete").classList.add("hidden");
+  state.liveLimit = 30;
+  setScanControls();
+  const root = { path, name: baseName(path), kind: "directory", size: 0,
+    apparent_size: 0, files: 0, dirs: 0, depth: 0, children: [] };
+  setReport({ roots: [root], cancelled: false, totals: { size: 0, files: 0, dirs: 0, issues: 0 } });
+  $("live-summary").textContent = t("scan.waiting");
+  $("btn-live-cancel").disabled = false;
+  showScreen("browser");
   $("scan-title").textContent = t("scan.title");
   $("scan-path").textContent = path;
   $("scan-files").textContent = "0";
@@ -378,36 +401,131 @@ async function startScan(path) {
   $("scan-speed").textContent = "0";
   $("scan-errors").textContent = "0";
   $("scan-current").textContent = "";
+  $("btn-cancel").disabled = false;
   try {
-    const report = await invoke("scan", { path, options: scanOptions() });
-    setReport(report);
-    saveRecent(path, report.totals.size);
+    const report = await invoke("scan", { path, scanId, options: scanOptions() });
+    const received = await waitForLiveBatches(report.batches);
+    const scrollTop = $("file-list").scrollTop;
+    state.streamComplete = report.stream_complete && received;
+    state.report.cancelled = report.cancelled;
+    if (state.streamComplete) state.report.totals = report.totals;
+    $("scan-stopped").classList.toggle("hidden", !report.cancelled);
+    $("scan-incomplete").classList.toggle("hidden", state.streamComplete);
+    state.scanning = false;
+    setScanControls();
+    renderBrowser();
+    $("file-list").scrollTop = scrollTop;
+    saveRecent(path, state.report.totals.size);
     showScreen("browser");
     toast(
-      t("scan.toast", {
-        files: report.totals.files.toLocaleString(),
-        size: human(report.totals.size),
+      t(report.cancelled ? "scan.stopped_toast" : "scan.toast", {
+        files: state.report.totals.files.toLocaleString(),
+        size: human(state.report.totals.size),
       }),
-      "success",
+      report.cancelled ? "info" : "success",
     );
   } catch (error) {
+    state.scanning = false;
+    setScanControls();
     showScreen("start");
     toast(String(error), "error");
   }
 }
 
 function updateProgress(progress) {
-  if ($("screen-scan").classList.contains("hidden")) return;
+  if (state.scanning) {
+    if (state.report) state.report.totals.issues = Number(progress.errors || 0);
+    $("live-summary").textContent = $("btn-live-cancel").disabled ? t("scan.cancelling") :
+      (progress.phase === "finalizing" || progress.phase === "finished") ? t("scan.finalizing") :
+      t("scan.live", { files: Number(progress.filesScanned || 0).toLocaleString(), size: human(progress.bytesScanned || 0) });
+  }
   $("scan-files").textContent = Number(progress.filesScanned || 0).toLocaleString();
   $("scan-bytes").textContent = human(progress.bytesScanned || 0);
   $("scan-speed").textContent = Math.round(progress.filesPerSecond || 0).toLocaleString();
   $("scan-errors").textContent = Number(progress.errors || 0).toLocaleString();
   $("scan-current").textContent = progress.currentPath || "";
-  if (progress.cancelled) $("scan-title").textContent = t("scan.cancelling");
+  if ($("btn-cancel").disabled || progress.cancelled) $("scan-title").textContent = t("scan.cancelling");
+  else if (progress.phase === "finalizing") $("scan-title").textContent = t("scan.finalizing");
+  else $("scan-title").textContent = t("scan.title");
+}
+
+function setScanControls() {
+  $("live-status").classList.toggle("hidden", !state.scanning);
+  for (const selector of ["#btn-trash", "#btn-permanent", "#btn-rescan", "[data-export]"]) {
+    document.querySelectorAll(selector).forEach((el) => {
+      el.disabled = state.scanning || (!state.streamComplete && (selector === "#btn-trash" || selector === "#btn-permanent"));
+    });
+  }
+}
+
+async function waitForLiveBatches(count) {
+  const deadline = Date.now() + 5000;
+  while (state.liveBatches.size < count && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  return state.liveBatches.size === count;
+}
+
+function applyLiveEntries(updates) {
+  if (!state.scanning) return;
+  for (const update of updates) {
+    if (update.type === "issue") {
+      const item = state.nodes.get(update.path)?.node;
+      if (item) { item.issue = update.issue; item.skipped = update.skipped; }
+      continue;
+    }
+    const node = update.node;
+    if (update.root) {
+      if (state.rootPath !== node.path) {
+        state.report.roots = [node];
+        state.nodes.clear();
+        state.rootPath = node.path;
+        state.currentPath = node.path;
+      } else {
+        state.report.roots = [node];
+      }
+      state.nodes.set(node.path, { node, parentPath: null });
+      continue;
+    }
+    const parent = state.nodes.get(update.parent)?.node;
+    if (!parent || state.nodes.has(node.path)) continue;
+    parent.children.push(node);
+    state.nodes.set(node.path, { node, parentPath: update.parent });
+    let path = update.parent;
+    while (path) {
+      const item = state.nodes.get(path);
+      if (!item) break;
+      item.node.size += node.size;
+      item.node.apparent_size += node.apparent_size;
+      item.node.files += node.files;
+      item.node.dirs += node.kind === "directory" ? 1 : 0;
+      path = item.parentPath;
+    }
+  }
+  const root = state.nodes.get(state.rootPath)?.node;
+  if (root) Object.assign(state.report.totals, { size: root.size, files: root.files, dirs: root.dirs });
+  if (!state.liveRenderTimer) state.liveRenderTimer = setTimeout(() => {
+    state.liveRenderTimer = null;
+    if (!state.scanning) return;
+    const scrollTop = $("file-list").scrollTop;
+    renderBrowser();
+    $("file-list").scrollTop = scrollTop;
+  }, 250);
+}
+
+function receiveLiveBatch(payload) {
+  if (!state.scanning || payload.scanId !== String(state.scanGeneration) || !Number.isInteger(payload.sequence) || payload.sequence < state.liveNext) return;
+  state.livePending.set(payload.sequence, payload.updates || []);
+  while (state.livePending.has(state.liveNext)) {
+    applyLiveEntries(state.livePending.get(state.liveNext));
+    state.livePending.delete(state.liveNext);
+    state.liveBatches.add(state.liveNext++);
+  }
 }
 
 function setReport(report) {
   state.report = report;
+  $("scan-stopped").classList.toggle("hidden", !report.cancelled);
   state.nodes.clear();
   state.marked.clear();
   state.selectedPath = null;
@@ -504,7 +622,9 @@ function renderBrowser() {
   if (!state.report || !state.currentPath) return;
   renderBreadcrumb();
   const current = currentNode();
-  const entries = visibleEntries();
+  const allEntries = visibleEntries();
+  const entries = state.scanning ? allEntries.slice(0, state.liveLimit) : allEntries;
+  $("btn-live-more").classList.toggle("hidden", !state.scanning || entries.length >= allEntries.length);
   state.entries = entries;
   if (state.selectedPath && !state.nodes.has(state.selectedPath)) state.selectedPath = null;
 
@@ -514,7 +634,7 @@ function renderBrowser() {
   $("list-title").textContent = state.query && state.globalSearch
     ? t("browser.search_results")
     : directoryName(current) || t("browser.contents");
-  $("list-count").textContent = `${entries.length} / ${(current?.children || []).length}`;
+  $("list-count").textContent = `${entries.length} / ${allEntries.length}`;
 
   renderFolderStrip(entries);
   renderList(entries);
@@ -852,6 +972,8 @@ function navigateTo(path, selectPath) {
   if (!state.nodes.has(path)) return;
   state.hoverPath = null;
   state.currentPath = path;
+  if (state.scanning) invoke("prioritize_scan", { path }).catch(() => {});
+  state.liveLimit = 30;
   state.selectedPath = selectPath || null;
   resetZoom();
   renderBrowser();
@@ -1584,6 +1706,7 @@ function deleteStats(outcome) {
 }
 
 async function openDelete(permanent) {
+  if (state.scanning || !state.streamComplete) { toast(t(state.scanning ? "scan.busy" : "scan.incomplete")); return; }
   const targets = deleteTargets();
   if (!targets.length) {
     toast(t("delete.select_first"), "error");
@@ -1777,6 +1900,7 @@ function download(name, content, type) {
 }
 
 async function exportAs(format) {
+  if (state.scanning) { toast(t("scan.busy")); return; }
   try {
     const content = await invoke("export_report", { format });
     const extension = { json: "json", csv: "csv", markdown: "md", html: "html" }[format] || "txt";
@@ -1822,7 +1946,23 @@ function bindEvents() {
   $("path-input").addEventListener("keydown", (event) => {
     if (event.key === "Enter") startScan($("path-input").value);
   });
-  $("btn-cancel").addEventListener("click", () => invoke("cancel_scan"));
+  $("btn-cancel").addEventListener("click", async () => {
+    $("btn-cancel").disabled = true;
+    $("scan-title").textContent = t("scan.cancelling");
+    try { await invoke("cancel_scan"); }
+    catch (error) { $("btn-cancel").disabled = false; toast(String(error), "error"); }
+  });
+  $("btn-live-cancel").addEventListener("click", async () => {
+    $("btn-live-cancel").disabled = true;
+    $("live-summary").textContent = t("scan.cancelling");
+    try {
+      while (state.scanning && !(await invoke("cancel_scan"))) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }
+    catch (error) { $("btn-live-cancel").disabled = false; toast(String(error), "error"); }
+  });
+  $("btn-live-more").addEventListener("click", () => { state.liveLimit += 30; renderBrowser(); });
   for (const button of document.querySelectorAll("[data-theme-choice]")) {
     button.addEventListener("click", () => applyTheme(button.dataset.themeChoice));
   }
@@ -2173,7 +2313,13 @@ async function init() {
       button.addEventListener("click", () => startScan(quick.path));
       container.append(button);
     }
-    await listen("scan-progress", (event) => updateProgress(event.payload || {}));
+    await listen("scan-progress", (event) => {
+      const payload = event.payload || {};
+      if (state.scanning && payload.scanId === String(state.scanGeneration)) updateProgress(payload.progress || {});
+    });
+    await listen("scan-entries", (event) => {
+      receiveLiveBatch(event.payload || {});
+    });
   } catch (error) {
     toast(t("toast.bridge_unavailable", { error }), "error");
   }

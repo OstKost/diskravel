@@ -33,7 +33,7 @@ mod progress;
 mod walk;
 
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use diskravel_core::{EntryKind, EntryMeta, Index, IndexBuilder, ScanIssue, ScanIssueKind};
@@ -42,7 +42,8 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-pub use progress::{ProgressHandle, ProgressSnapshot};
+pub use event::LiveEvent;
+pub use progress::{ProgressHandle, ProgressSnapshot, ScanPhase};
 
 /// Configuration for a scan.
 #[derive(Clone, Debug)]
@@ -153,9 +154,26 @@ pub struct ScanSession {
     cancel: CancellationToken,
     progress: ProgressHandle,
     join: Option<JoinHandle<ScanResult>>,
+    priority: ScanPriority,
+}
+
+/// A hint that queued directories under this path should be scanned first.
+#[derive(Clone, Debug, Default)]
+pub struct ScanPriority(Arc<Mutex<Option<PathBuf>>>);
+
+impl ScanPriority {
+    pub fn set(&self, path: Option<PathBuf>) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = path;
+    }
+    pub(crate) fn get(&self) -> Option<PathBuf> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
 }
 
 impl ScanSession {
+    pub fn priority_handle(&self) -> ScanPriority {
+        self.priority.clone()
+    }
     /// Cancellation token, usable from UI event handlers.
     pub fn cancel_token(&self) -> CancellationToken {
         self.cancel.clone()
@@ -215,14 +233,45 @@ pub fn spawn_scan_with_cancel(
     options: ScanOptions,
     cancel: CancellationToken,
 ) -> ScanSession {
+    spawn_scan_internal(paths.into_iter().collect(), options, cancel, None)
+}
+
+/// Starts a scan with bounded, ordered batches of accepted entries.
+/// The receiver must be consumed until it closes to avoid slowing the scan.
+pub fn spawn_scan_live(
+    paths: impl IntoIterator<Item = PathBuf>,
+    options: ScanOptions,
+    cancel: CancellationToken,
+) -> (ScanSession, mpsc::Receiver<Vec<LiveEvent>>) {
+    let (sender, receiver) = mpsc::channel(8);
+    (
+        spawn_scan_internal(paths.into_iter().collect(), options, cancel, Some(sender)),
+        receiver,
+    )
+}
+
+fn spawn_scan_internal(
+    paths: Vec<PathBuf>,
+    options: ScanOptions,
+    cancel: CancellationToken,
+    live: Option<mpsc::Sender<Vec<LiveEvent>>>,
+) -> ScanSession {
     let options = options.normalized();
-    let paths: Vec<PathBuf> = paths.into_iter().collect();
     let (tracker, progress) = progress::ProgressTracker::new(options.total_bytes);
-    let join = tokio::spawn(run_scan(paths, options, cancel.clone(), tracker));
+    let priority = ScanPriority::default();
+    let join = tokio::spawn(run_scan(
+        paths,
+        options,
+        cancel.clone(),
+        tracker,
+        live,
+        priority.clone(),
+    ));
     ScanSession {
         cancel,
         progress,
         join: Some(join),
+        priority,
     }
 }
 
@@ -250,18 +299,35 @@ async fn run_scan(
     options: ScanOptions,
     cancel: CancellationToken,
     tracker: Arc<progress::ProgressTracker>,
+    live: Option<mpsc::Sender<Vec<LiveEvent>>>,
+    priority: ScanPriority,
 ) -> ScanResult {
     let started = Instant::now();
     let (ticker, stop_ticker) = progress::spawn_ticker(tracker.clone(), options.progress_interval);
-    let builder = run_engine(paths, options, cancel.clone(), tracker.clone()).await;
-    stop_ticker.cancel();
-    let _ = ticker.await;
-
+    let builder = run_engine(
+        paths,
+        options,
+        cancel.clone(),
+        tracker.clone(),
+        live,
+        priority,
+    )
+    .await;
+    if cancel.is_cancelled() {
+        tracker.set_cancelled();
+    }
+    tracker.set_finalizing();
+    // Building and sorting a large index must not block the async runtime and
+    // prevent the UI from receiving progress or cancellation requests.
+    let index = tokio::task::spawn_blocking(move || builder.finish())
+        .await
+        .expect("scan index builder panicked");
     let cancelled = cancel.is_cancelled();
     if cancelled {
         tracker.set_cancelled();
     }
-    let index = builder.finish();
+    stop_ticker.cancel();
+    let _ = ticker.await;
     let progress = tracker.publish(true);
     ScanResult {
         index,
@@ -276,19 +342,22 @@ async fn run_engine(
     options: ScanOptions,
     cancel: CancellationToken,
     tracker: Arc<progress::ProgressTracker>,
+    live: Option<mpsc::Sender<Vec<LiveEvent>>>,
+    priority: ScanPriority,
 ) -> IndexBuilder {
     let (events_tx, events_rx) = mpsc::channel(options.event_buffer);
     let (dirs_tx, dirs_rx) = mpsc::unbounded_channel();
     let builder = IndexBuilder::new()
         .dedupe_hard_links(options.dedupe_hard_links)
         .issue_limit(Some(options.max_issues));
-    let collector = tokio::spawn(event::collect(events_rx, cancel.clone(), builder));
+    let collector = tokio::spawn(event::collect(events_rx, cancel.clone(), builder, live));
     let ctx = Arc::new(walk::Context::new(
         options.clone(),
         cancel.clone(),
         events_tx,
         dirs_tx,
         tracker.clone(),
+        priority,
     ));
 
     let roots = normalize_roots(paths, options.dedupe_roots);
@@ -305,7 +374,7 @@ async fn run_engine(
         let max_depth = options.max_depth;
         let dedupe_roots = options.dedupe_roots;
         let accepted = accepted_roots.clone();
-        let inspected = tokio::task::spawn_blocking(move || {
+        let inspection = tokio::task::spawn_blocking(move || {
             let info = fs::inspect(&inspect_path, follow_symlinks)?;
             let covered = dedupe_roots
                 && accepted
@@ -324,8 +393,12 @@ async fn run_engine(
                         )
                     });
             Ok::<_, std::io::Error>((info, covered))
-        })
-        .await;
+        });
+        let inspected = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => break,
+            result = inspection => result,
+        };
 
         match inspected {
             Ok(Ok((info, covered))) => {

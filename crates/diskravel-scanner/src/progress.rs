@@ -6,7 +6,7 @@
 //! [`ProgressSnapshot::finished`] set.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -16,6 +16,8 @@ use tokio::sync::watch;
 /// Immutable progress sample at a point in time.
 #[derive(Clone, Debug, Default)]
 pub struct ProgressSnapshot {
+    /// Current stage of processing.
+    pub phase: ScanPhase,
     pub files_scanned: u64,
     pub dirs_scanned: u64,
     pub symlinks_scanned: u64,
@@ -42,6 +44,14 @@ pub struct ProgressSnapshot {
     pub eta: Option<Duration>,
     pub cancelled: bool,
     pub finished: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ScanPhase {
+    #[default]
+    Scanning,
+    Finalizing,
+    Finished,
 }
 
 impl ProgressSnapshot {
@@ -86,6 +96,7 @@ pub(crate) struct ProgressTracker {
     current_path: Mutex<Option<PathBuf>>,
     cancelled: AtomicBool,
     finished: AtomicBool,
+    phase: AtomicU8,
     sender: watch::Sender<ProgressSnapshot>,
 }
 
@@ -109,6 +120,7 @@ impl ProgressTracker {
             current_path: Mutex::new(None),
             cancelled: AtomicBool::new(false),
             finished: AtomicBool::new(false),
+            phase: AtomicU8::new(0),
             sender,
         });
         (tracker, ProgressHandle { receiver })
@@ -154,9 +166,15 @@ impl ProgressTracker {
         self.cancelled.store(true, Ordering::Relaxed);
     }
 
+    pub(crate) fn set_finalizing(&self) {
+        self.phase.store(1, Ordering::Relaxed);
+        self.publish(false);
+    }
+
     pub(crate) fn publish(&self, finished: bool) -> ProgressSnapshot {
         if finished {
             self.finished.store(true, Ordering::Relaxed);
+            self.phase.store(2, Ordering::Relaxed);
         }
         let elapsed = self.started.elapsed();
         let seconds = elapsed.as_secs_f64().max(1e-9);
@@ -184,6 +202,11 @@ impl ProgressTracker {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone();
         let snapshot = ProgressSnapshot {
+            phase: match self.phase.load(Ordering::Relaxed) {
+                1 => ScanPhase::Finalizing,
+                2 => ScanPhase::Finished,
+                _ => ScanPhase::Scanning,
+            },
             files_scanned: files,
             dirs_scanned: self.dirs.load(Ordering::Relaxed),
             symlinks_scanned: self.symlinks.load(Ordering::Relaxed),
@@ -248,7 +271,10 @@ mod tests {
         assert!(snapshot.fraction.unwrap() > 0.0);
         assert!(snapshot.eta.is_some());
         assert!(!handle.snapshot().finished);
+        tracker.set_finalizing();
+        assert_eq!(handle.snapshot().phase, ScanPhase::Finalizing);
         let final_snapshot = tracker.publish(true);
         assert!(final_snapshot.finished);
+        assert_eq!(final_snapshot.phase, ScanPhase::Finished);
     }
 }

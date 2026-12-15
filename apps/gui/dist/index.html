@@ -83,6 +83,9 @@
 
       <section id="screen-browser" class="screen browser hidden">
         <aside id="sidebar" class="panel">
+          <div id="live-status" class="hidden" role="status"><span id="live-summary"></span> <button id="btn-live-cancel" class="ghost small" data-i18n="scan.cancel">Cancel</button></div>
+          <p id="scan-stopped" class="muted hidden" role="status" data-i18n="scan.stopped">Scan stopped — partial results</p>
+          <p id="scan-incomplete" class="muted hidden" role="status" data-i18n="scan.incomplete">Some updates were lost; scan again before deleting.</p>
           <div class="search-box">
             <input id="search-input" type="search" placeholder="Filter by name…  (/)" spellcheck="false" data-i18n-placeholder="search.placeholder" />
             <div class="search-toggles" role="group">
@@ -145,6 +148,7 @@
             </div>
           </div>
           <div id="file-list" class="file-list" tabindex="0" role="listbox"></div>
+          <button id="btn-live-more" class="ghost small hidden" data-i18n="scan.more">Show more</button>
           <div class="mark-bar" id="mark-bar">
             <span><strong id="mark-count">0</strong> <span data-i18n="mark.marked">marked</span> · <span id="mark-size">0 B</span></span>
             <button class="ghost small" id="btn-clear-marks" data-i18n="mark.clear">Clear</button>

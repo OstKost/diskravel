@@ -340,6 +340,11 @@ impl Default for IndexBuilder {
 }
 
 impl IndexBuilder {
+    /// Returns an entry already accepted by the builder.
+    pub fn entry(&self, id: EntryId) -> Option<&Entry> {
+        self.index.entries.get(id.index())
+    }
+
     pub fn new() -> Self {
         Self {
             index: Index {

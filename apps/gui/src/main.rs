@@ -7,12 +7,14 @@
 
 use std::path::PathBuf;
 use std::str::FromStr;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use diskravel_delete::{execute, DeleteMode, DeleteOutcome, DeletePlan, DeleteRequest};
 use diskravel_report::{export, Format, Report, ReportOptions};
-use diskravel_scanner::{spawn_scan, ProgressSnapshot, ScanOptions};
+use diskravel_scanner::{
+    spawn_scan_live, LiveEvent, ProgressSnapshot, ScanOptions, ScanPhase, ScanPriority,
+};
 use serde::{Deserialize, Serialize};
 use tauri::Emitter;
 use tokio_util::sync::CancellationToken;
@@ -22,10 +24,11 @@ use tokio_util::sync::CancellationToken;
 struct AppState {
     last: Mutex<Option<LastScan>>,
     cancel: Mutex<Option<CancellationToken>>,
+    priority: Mutex<Option<ScanPriority>>,
 }
 
 struct LastScan {
-    index: diskravel_core::Index,
+    index: Arc<diskravel_core::Index>,
     paths: Vec<PathBuf>,
     elapsed: Duration,
     cancelled: bool,
@@ -70,6 +73,7 @@ impl ScanRequest {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ProgressDto {
+    phase: &'static str,
     files_scanned: u64,
     dirs_scanned: u64,
     bytes_scanned: u64,
@@ -81,9 +85,50 @@ struct ProgressDto {
     finished: bool,
 }
 
+fn live_json(event: LiveEvent) -> serde_json::Value {
+    match event {
+        LiveEvent::Entry { path, entry, root } => {
+            let kind = match entry.kind {
+                diskravel_core::EntryKind::File => "file",
+                diskravel_core::EntryKind::Directory => "directory",
+                diskravel_core::EntryKind::Symlink => "symlink",
+                diskravel_core::EntryKind::Other => "other",
+            };
+            let issue = entry.issue.as_ref().map(
+                |i| serde_json::json!({"kind": format!("{:?}", i.kind), "message": i.message}),
+            );
+            let modified = entry
+                .modified
+                .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs());
+            serde_json::json!({"type":"entry", "root":root, "parent":path.parent().map(|p| p.to_string_lossy().into_owned()), "node": {
+                "name": entry.name_lossy(), "path": path.to_string_lossy(), "kind": kind,
+                "size": entry.size, "apparent_size":entry.apparent_size,
+                "files": u64::from(entry.kind.is_file()), "dirs":0, "depth":entry.depth,
+                "modified_unix":modified, "hidden":entry.is_hidden, "symlink":entry.is_symlink,
+                "skipped":entry.skipped, "hard_link_duplicate":entry.hard_link_duplicate,
+                "issue":issue, "children":[]
+            }})
+        }
+        LiveEvent::Issue {
+            path,
+            issue,
+            skipped,
+        } => serde_json::json!({
+            "type":"issue", "path":path.to_string_lossy(), "skipped":skipped,
+            "issue":issue.map(|i| serde_json::json!({"kind":format!("{:?}", i.kind), "message":i.message}))
+        }),
+    }
+}
+
 impl From<&ProgressSnapshot> for ProgressDto {
     fn from(snapshot: &ProgressSnapshot) -> Self {
         Self {
+            phase: match snapshot.phase {
+                ScanPhase::Scanning => "scanning",
+                ScanPhase::Finalizing => "finalizing",
+                ScanPhase::Finished => "finished",
+            },
             files_scanned: snapshot.files_scanned,
             dirs_scanned: snapshot.dirs_scanned,
             bytes_scanned: snapshot.bytes_scanned,
@@ -116,28 +161,66 @@ struct InitialState {
     journal: Option<String>,
 }
 
-/// Scans `path`, streaming progress events and returning a full report tree.
+/// Scans `path`, streaming entries and returning a compact summary.
 #[tauri::command]
 async fn scan(
     window: tauri::Window,
     state: tauri::State<'_, AppState>,
     path: String,
+    scan_id: String,
     options: Option<ScanRequest>,
 ) -> Result<serde_json::Value, String> {
     let path = PathBuf::from(&path);
-    std::fs::metadata(&path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
-
     let options = options.unwrap_or_default();
     let started = Instant::now();
-    let session = spawn_scan([path.clone()], options.options());
+    let cancel = CancellationToken::new();
+    {
+        let mut active = state
+            .cancel
+            .lock()
+            .map_err(|_| "scan state poisoned".to_string())?;
+        if active.is_some() {
+            return Err("a scan is already running".to_string());
+        }
+        *active = Some(cancel.clone());
+    }
+    let (session, mut live) = spawn_scan_live([path.clone()], options.options(), cancel.clone());
     *state
-        .cancel
+        .priority
         .lock()
-        .map_err(|_| "scan state poisoned".to_string())? = Some(session.cancel_token());
+        .map_err(|_| "scan state poisoned".to_string())? = Some(session.priority_handle());
+    let mut progress_tick = tokio::time::interval(Duration::from_millis(100));
+    let mut batches = 0u64;
+    let mut sent_entries = 0usize;
+    let mut emit_failed = false;
+
+    loop {
+        tokio::select! {
+            batch = live.recv() => match batch {
+                Some(batch) => {
+                    let entries = batch.iter().filter(|event| matches!(event, LiveEvent::Entry { .. })).count();
+                    let updates: Vec<_> = batch.into_iter().map(live_json).collect();
+                    let sequence = batches + 1;
+                    if window.emit("scan-entries", serde_json::json!({"scanId":scan_id,"sequence":sequence,"updates":updates})).is_ok() {
+                        batches = sequence;
+                        sent_entries += entries;
+                    } else { emit_failed = true; }
+                }
+                None => break,
+            },
+            _ = progress_tick.tick() => {
+                let snapshot = session.snapshot();
+                let _ = window.emit("scan-progress", serde_json::json!({"scanId":scan_id,"progress":ProgressDto::from(&snapshot)}));
+            }
+        }
+    }
 
     loop {
         let snapshot = session.snapshot();
-        let _ = window.emit("scan-progress", ProgressDto::from(&snapshot));
+        let _ = window.emit(
+            "scan-progress",
+            serde_json::json!({"scanId":scan_id,"progress":ProgressDto::from(&snapshot)}),
+        );
         if snapshot.finished {
             break;
         }
@@ -145,34 +228,52 @@ async fn scan(
     }
 
     let result = session.wait().await;
-    *state
-        .cancel
-        .lock()
-        .map_err(|_| "scan state poisoned".to_string())? = None;
-
-    let report = Report::from_index(
-        &result.index,
-        ReportOptions {
-            source_paths: vec![path.clone()],
-            elapsed: result.elapsed,
-            cancelled: result.cancelled,
-            top_files: 200,
-        },
-    );
-    let json = serde_json::to_value(&report).map_err(|error| error.to_string())?;
+    let index = result.index;
+    let cancelled = result.cancelled || cancel.is_cancelled();
+    let json = serde_json::json!({
+        "cancelled": cancelled,
+        "batches": batches,
+        "stream_complete": !emit_failed && sent_entries == index.len(),
+        "totals": {
+            "size": index.total_size(), "apparent_size": index.total_apparent_size(),
+            "files": index.total_files(), "dirs": index.total_dirs(),
+            "max_depth": index.max_depth(), "issues": index.issue_count(), "skipped": index.skipped_count()
+        }
+    });
 
     let mut last = state
         .last
         .lock()
         .map_err(|_| "scan state poisoned".to_string())?;
     *last = Some(LastScan {
-        index: result.index,
+        index: Arc::new(index),
         paths: vec![path],
         elapsed: started.elapsed(),
-        cancelled: result.cancelled,
+        cancelled,
     });
+    *state
+        .priority
+        .lock()
+        .map_err(|_| "scan state poisoned".to_string())? = None;
+    *state
+        .cancel
+        .lock()
+        .map_err(|_| "scan state poisoned".to_string())? = None;
 
     Ok(json)
+}
+
+#[tauri::command]
+fn prioritize_scan(state: tauri::State<'_, AppState>, path: String) -> Result<(), String> {
+    if let Some(priority) = state
+        .priority
+        .lock()
+        .map_err(|_| "scan state poisoned".to_string())?
+        .as_ref()
+    {
+        priority.set(Some(PathBuf::from(path)));
+    }
+    Ok(())
 }
 
 /// Requests cancellation of the running scan.
@@ -190,9 +291,26 @@ fn cancel_scan(state: tauri::State<'_, AppState>) -> bool {
     }
 }
 
+fn ensure_idle(state: &AppState) -> Result<(), String> {
+    let active = state
+        .cancel
+        .lock()
+        .map_err(|_| "scan state poisoned".to_string())?;
+    if active.is_some() {
+        Err("scan is still running".to_string())
+    } else {
+        Ok(())
+    }
+}
+
 /// Previews a deletion without touching the filesystem.
 #[tauri::command]
-fn preview_delete(paths: Vec<String>, permanent: bool) -> Result<DeletePlan, String> {
+fn preview_delete(
+    state: tauri::State<'_, AppState>,
+    paths: Vec<String>,
+    permanent: bool,
+) -> Result<DeletePlan, String> {
+    ensure_idle(&state)?;
     let mode = if permanent {
         DeleteMode::Permanent
     } else {
@@ -204,12 +322,14 @@ fn preview_delete(paths: Vec<String>, permanent: bool) -> Result<DeletePlan, Str
 /// Executes (or dry-runs) a deletion plan.
 #[tauri::command]
 fn delete(
+    state: tauri::State<'_, AppState>,
     paths: Vec<String>,
     permanent: bool,
     dry_run: bool,
     confirmation: Option<String>,
     journal: Option<String>,
 ) -> Result<DeleteOutcome, String> {
+    ensure_idle(&state)?;
     let mode = if permanent {
         DeleteMode::Permanent
     } else {
@@ -229,38 +349,53 @@ fn delete(
 
 /// Renders the last scan as JSON, CSV, Markdown or HTML.
 #[tauri::command]
-fn export_report(state: tauri::State<'_, AppState>, format: String) -> Result<String, String> {
+async fn export_report(
+    state: tauri::State<'_, AppState>,
+    format: String,
+) -> Result<String, String> {
+    ensure_idle(&state)?;
     let format = Format::from_str(&format)?;
-    let last = state
-        .last
-        .lock()
-        .map_err(|_| "scan state poisoned".to_string())?;
-    let last = last
-        .as_ref()
-        .ok_or_else(|| "scan a directory before exporting a report".to_string())?;
-    let report = Report::from_index(
-        &last.index,
-        ReportOptions {
-            source_paths: last.paths.clone(),
-            elapsed: last.elapsed,
-            cancelled: last.cancelled,
-            top_files: 200,
-        },
-    );
-    export(&report, format).map_err(|error| error.to_string())
+    let (index, options) = {
+        let last = state
+            .last
+            .lock()
+            .map_err(|_| "scan state poisoned".to_string())?;
+        let last = last
+            .as_ref()
+            .ok_or_else(|| "scan a directory before exporting a report".to_string())?;
+        (
+            last.index.clone(),
+            ReportOptions {
+                source_paths: last.paths.clone(),
+                elapsed: last.elapsed,
+                cancelled: last.cancelled,
+                top_files: 200,
+            },
+        )
+    };
+    tokio::task::spawn_blocking(move || {
+        let report = Report::from_index(&index, options);
+        export(&report, format).map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 /// Writes the last scan report to `path`.
 #[tauri::command]
-fn save_report(
+async fn save_report(
     state: tauri::State<'_, AppState>,
     format: String,
     path: String,
 ) -> Result<usize, String> {
-    let rendered = export_report(state, format)?;
-    std::fs::write(&path, rendered.as_bytes())
-        .map_err(|error| format!("cannot write {path}: {error}"))?;
-    Ok(rendered.len())
+    let rendered = export_report(state, format).await?;
+    tokio::task::spawn_blocking(move || {
+        std::fs::write(&path, rendered.as_bytes())
+            .map_err(|error| format!("cannot write {path}: {error}"))?;
+        Ok(rendered.len())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 /// Returns the home directory, cwd and a few convenient scan targets.
@@ -307,6 +442,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             scan,
             cancel_scan,
+            prioritize_scan,
             preview_delete,
             delete,
             export_report,

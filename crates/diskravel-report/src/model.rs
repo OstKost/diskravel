@@ -256,9 +256,20 @@ fn top_files(index: &Index, limit: usize) -> Vec<FileRecord> {
     if limit == 0 {
         return Vec::new();
     }
-    let mut files: Vec<FileRecord> = index
+    let mut files: Vec<_> = index
         .iter()
         .filter(|(_, entry)| entry.kind.is_file())
+        .map(|(id, entry)| (id, entry))
+        .collect();
+    // Select by size before constructing paths. Only files tied at the cutoff
+    // require paths to decide which entries belong in the top list.
+    if files.len() > limit {
+        files.select_nth_unstable_by(limit, |a, b| b.1.size.cmp(&a.1.size));
+        let cutoff = files[limit].1.size;
+        files.retain(|(_, entry)| entry.size >= cutoff);
+    }
+    let mut files: Vec<FileRecord> = files
+        .into_iter()
         .map(|(id, entry)| FileRecord {
             path: path_string(index, id),
             size: entry.size,
@@ -371,6 +382,28 @@ mod tests {
         assert_eq!(report.top_files.len(), 1);
         assert_eq!(report.top_files[0].size, 100);
         assert!(report.top_files[0].path.ends_with("large"));
+    }
+
+    #[test]
+    fn top_files_preserves_name_order_at_size_cutoff() {
+        let root = PathBuf::from("/root");
+        let mut builder = IndexBuilder::new();
+        builder.add_root(root.clone(), EntryMeta::new(EntryKind::Directory));
+        for (name, size) in [("z", 3), ("b", 5), ("a", 5), ("big", 10), ("c", 5)] {
+            builder
+                .add_entry(
+                    &root,
+                    &root.join(name),
+                    EntryMeta::new(EntryKind::File).with_size(size),
+                )
+                .unwrap();
+        }
+        let index = builder.finish();
+        let paths: Vec<_> = top_files(&index, 3)
+            .into_iter()
+            .map(|file| file.path)
+            .collect();
+        assert_eq!(paths, ["/root/big", "/root/a", "/root/b"]);
     }
 
     #[test]

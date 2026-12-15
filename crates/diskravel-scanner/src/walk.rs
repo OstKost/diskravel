@@ -5,7 +5,7 @@
 //! Concurrency is bounded by a semaphore, cancellation is checked for every
 //! directory entry, and all entry-level errors become non-fatal events.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::event::{self, ScanEvent};
 use crate::progress::ProgressTracker;
-use crate::ScanOptions;
+use crate::{ScanOptions, ScanPriority};
 
 #[derive(Clone, Debug)]
 pub(crate) struct DirTask {
@@ -34,6 +34,7 @@ pub(crate) struct Context {
     pub events: mpsc::Sender<ScanEvent>,
     pub dirs: mpsc::UnboundedSender<DirTask>,
     pub tracker: Arc<ProgressTracker>,
+    priority: ScanPriority,
     visited_dirs: Mutex<HashSet<FileId>>,
     semaphore: Arc<Semaphore>,
 }
@@ -45,6 +46,7 @@ impl Context {
         events: mpsc::Sender<ScanEvent>,
         dirs: mpsc::UnboundedSender<DirTask>,
         tracker: Arc<ProgressTracker>,
+        priority: ScanPriority,
     ) -> Self {
         let semaphore = Arc::new(Semaphore::new(options.workers.max(1)));
         Self {
@@ -53,6 +55,7 @@ impl Context {
             events,
             dirs,
             tracker,
+            priority,
             visited_dirs: Mutex::new(HashSet::new()),
             semaphore,
         }
@@ -83,19 +86,68 @@ pub(crate) async fn supervise(ctx: Arc<Context>, mut dirs: mpsc::UnboundedReceiv
     let mut tasks = JoinSet::new();
     let mut pending = 0usize;
     let mut dirs_closed = false;
+    let mut normal = VecDeque::<DirTask>::new();
+    let mut preferred = VecDeque::<DirTask>::new();
+    let mut priority = None::<PathBuf>;
 
     loop {
-        if pending == 0 && !dirs_closed {
+        let current_priority = ctx.priority.get();
+        if current_priority != priority {
+            normal.append(&mut preferred);
+            let mut remaining = VecDeque::new();
+            while let Some(task) = normal.pop_front() {
+                if current_priority
+                    .as_ref()
+                    .is_some_and(|path| task.path.starts_with(path))
+                {
+                    preferred.push_back(task);
+                } else {
+                    remaining.push_back(task);
+                }
+            }
+            normal = remaining;
+            priority = current_priority;
+        }
+        // Drain discovered directories before selecting work, so a recently
+        // requested branch can overtake already queued siblings.
+        if pending < ctx.options.workers && !dirs_closed {
+            for _ in 0..4096 {
+                match dirs.try_recv() {
+                    Ok(task) => {
+                        if priority
+                            .as_ref()
+                            .is_some_and(|path| task.path.starts_with(path))
+                        {
+                            preferred.push_back(task);
+                        } else {
+                            normal.push_back(task);
+                        }
+                    }
+                    Err(mpsc::error::TryRecvError::Empty) => break,
+                    Err(mpsc::error::TryRecvError::Disconnected) => {
+                        dirs_closed = true;
+                        break;
+                    }
+                }
+            }
+        }
+        while pending < ctx.options.workers {
+            let Some(task) = preferred.pop_front().or_else(|| normal.pop_front()) else {
+                break;
+            };
+            spawn_task(&ctx, &mut tasks, &mut pending, task);
+        }
+        if pending == 0 && normal.is_empty() && preferred.is_empty() && !dirs_closed {
             match dirs.try_recv() {
                 Ok(task) => {
-                    spawn_task(&ctx, &mut tasks, &mut pending, task);
+                    normal.push_back(task);
                     continue;
                 }
                 Err(mpsc::error::TryRecvError::Empty) => break,
                 Err(mpsc::error::TryRecvError::Disconnected) => dirs_closed = true,
             }
         }
-        if pending == 0 && dirs_closed {
+        if pending == 0 && normal.is_empty() && preferred.is_empty() && dirs_closed {
             break;
         }
 
@@ -114,7 +166,13 @@ pub(crate) async fn supervise(ctx: Arc<Context>, mut dirs: mpsc::UnboundedReceiv
             }
             task = dirs.recv(), if !dirs_closed => {
                 match task {
-                    Some(task) => spawn_task(&ctx, &mut tasks, &mut pending, task),
+                    Some(task) => {
+                        if priority.as_ref().is_some_and(|path| task.path.starts_with(path)) {
+                            preferred.push_back(task);
+                        } else {
+                            normal.push_back(task);
+                        }
+                    },
                     None => dirs_closed = true,
                 }
             }

@@ -6,10 +6,25 @@
 
 use std::path::{Path, PathBuf};
 
-use diskravel_core::{EntryKind, EntryMeta, IndexBuilder, ScanIssue};
+use diskravel_core::{Entry, EntryKind, EntryMeta, IndexBuilder, ScanIssue};
 use diskravel_fs::{FsEntryInfo, FsEntryKind};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
+
+/// A batchable notification for entries accepted into the scan index.
+#[derive(Clone, Debug)]
+pub enum LiveEvent {
+    Entry {
+        path: PathBuf,
+        entry: Entry,
+        root: bool,
+    },
+    Issue {
+        path: PathBuf,
+        issue: Option<ScanIssue>,
+        skipped: bool,
+    },
+}
 
 pub(crate) enum ScanEvent {
     /// A scan root. Sent before any event below it.
@@ -49,33 +64,74 @@ pub(crate) async fn collect(
     mut receiver: mpsc::Receiver<ScanEvent>,
     cancel: CancellationToken,
     mut builder: IndexBuilder,
+    live: Option<mpsc::Sender<Vec<LiveEvent>>>,
 ) -> IndexBuilder {
+    let mut batch = Vec::new();
+    let mut ticker = tokio::time::interval(std::time::Duration::from_millis(100));
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tokio::select! {
             biased;
             _ = cancel.cancelled() => break,
+            _ = ticker.tick(), if live.is_some() && !batch.is_empty() => {
+                if let Some(sender) = &live {
+                    let permit = tokio::select! { biased; _ = cancel.cancelled() => break, result = sender.reserve() => result };
+                    if let Ok(permit) = permit { permit.send(std::mem::take(&mut batch)); } else { batch.clear(); }
+                }
+            }
             event = receiver.recv() => {
                 let Some(event) = event else {
                     break;
                 };
-                apply(&mut builder, event);
+                if let Some(update) = apply(&mut builder, event, live.is_some()) {
+                    batch.push(update);
+                    if batch.len() >= 512 {
+                        if let Some(sender) = &live {
+                            let permit = tokio::select! { biased; _ = cancel.cancelled() => break, result = sender.reserve() => result };
+                            if let Ok(permit) = permit { permit.send(std::mem::take(&mut batch)); } else { batch.clear(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if let Some(sender) = &live {
+        if !batch.is_empty() {
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => { let _ = tokio::time::timeout(std::time::Duration::from_millis(500), sender.send(batch)).await; }
+                permit = sender.reserve() => {
+                    if let Ok(permit) = permit { permit.send(batch); }
+                }
             }
         }
     }
     builder
 }
 
-fn apply(builder: &mut IndexBuilder, event: ScanEvent) {
+fn apply(builder: &mut IndexBuilder, event: ScanEvent, live: bool) -> Option<LiveEvent> {
     match event {
         ScanEvent::Root { path, meta } => {
-            builder.add_root(path, meta);
+            let id = builder.add_root(path.clone(), meta);
+            live.then(|| LiveEvent::Entry {
+                path,
+                entry: builder.entry(id).unwrap().clone(),
+                root: true,
+            })
         }
         ScanEvent::Entry { path, meta } => {
             let parent = path.parent().unwrap_or_else(|| Path::new(""));
-            if builder.add_entry(parent, &path, meta).is_none() {
+            if let Some(id) = builder.add_entry(parent, &path, meta) {
+                live.then(|| LiveEvent::Entry {
+                    path,
+                    entry: builder.entry(id).unwrap().clone(),
+                    root: false,
+                })
+            } else {
                 // A directory disappeared between being emitted and the
                 // collector processing its children. Keep the counter honest.
                 builder.note_issue();
+                None
             }
         }
         ScanEvent::Issue {
@@ -83,7 +139,12 @@ fn apply(builder: &mut IndexBuilder, event: ScanEvent) {
             issue,
             skipped,
         } => {
-            builder.record_issue_opt(&path, issue, skipped);
+            builder.record_issue_opt(&path, issue.clone(), skipped);
+            live.then_some(LiveEvent::Issue {
+                path,
+                issue,
+                skipped,
+            })
         }
     }
 }

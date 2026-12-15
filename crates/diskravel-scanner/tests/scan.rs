@@ -3,7 +3,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use diskravel_core::{Entry, EntryId, EntryKind, Index, ScanIssueKind};
-use diskravel_scanner::{scan, scan_path, scan_with_cancel, spawn_scan, ScanOptions};
+use diskravel_scanner::{
+    scan, scan_path, scan_with_cancel, spawn_scan, spawn_scan_live, LiveEvent, ScanOptions,
+};
 use tokio_util::sync::CancellationToken;
 
 fn write_file(path: &Path, bytes: &[u8]) {
@@ -392,6 +394,127 @@ async fn invalid_root_becomes_an_issue() {
         .issue
         .as_ref()
         .is_some_and(|issue| issue.kind == ScanIssueKind::NotFound));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn live_updates_preserve_order_and_hard_link_sizes() {
+    let temp = tempfile::tempdir().unwrap();
+    write_file(&temp.path().join("dir/first"), &[0u8; 10]);
+    std::fs::hard_link(
+        temp.path().join("dir/first"),
+        temp.path().join("dir/second"),
+    )
+    .unwrap();
+    let (session, mut updates) = spawn_scan_live(
+        [temp.path().to_path_buf()],
+        ScanOptions::default(),
+        CancellationToken::new(),
+    );
+    let mut entries = Vec::new();
+    while let Some(batch) = updates.recv().await {
+        entries.extend(batch.into_iter().filter_map(|event| match event {
+            LiveEvent::Entry { path, entry, root } => Some((path, entry, root)),
+            LiveEvent::Issue { .. } => None,
+        }));
+    }
+    let result = session.wait().await;
+    assert_eq!(entries.len(), 4);
+    assert!(entries[0].2);
+    for (index, (path, _, root)) in entries.iter().enumerate() {
+        if !root {
+            assert!(entries[..index]
+                .iter()
+                .any(|(parent, _, _)| Some(parent.as_path()) == path.parent()));
+        }
+    }
+    assert_eq!(
+        entries.iter().map(|(_, entry, _)| entry.size).sum::<u64>(),
+        result.index.total_size()
+    );
+    assert_eq!(result.index.total_size(), 10);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancellation_flushes_entries_already_added_to_the_index() {
+    let temp = tempfile::tempdir().unwrap();
+    for index in 0..2000 {
+        write_file(&temp.path().join(format!("file-{index}")), &[1]);
+    }
+    let cancel = CancellationToken::new();
+    let (session, mut updates) = spawn_scan_live(
+        [temp.path().to_path_buf()],
+        ScanOptions::default(),
+        cancel.clone(),
+    );
+    let first = tokio::time::timeout(Duration::from_secs(3), updates.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    cancel.cancel();
+    let mut entry_count = first
+        .iter()
+        .filter(|event| matches!(event, LiveEvent::Entry { .. }))
+        .count();
+    while let Some(batch) = updates.recv().await {
+        entry_count += batch
+            .iter()
+            .filter(|event| matches!(event, LiveEvent::Entry { .. }))
+            .count();
+    }
+    let result = session.wait().await;
+    assert!(result.cancelled);
+    assert_eq!(entry_count, result.index.len());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn priority_scans_queued_branch_first() {
+    let temp = tempfile::tempdir().unwrap();
+    for index in 0..30 {
+        write_file(&temp.path().join(format!("dir-{index}/file")), &[1]);
+    }
+    let priority = temp.path().join("dir-29");
+    let (session, mut updates) = spawn_scan_live(
+        [temp.path().to_path_buf()],
+        ScanOptions {
+            workers: 1,
+            ..ScanOptions::default()
+        },
+        CancellationToken::new(),
+    );
+    session.priority_handle().set(Some(priority.clone()));
+    let mut files = Vec::new();
+    while let Some(batch) = updates.recv().await {
+        for event in batch {
+            if let LiveEvent::Entry { path, entry, .. } = event {
+                if entry.kind.is_file() {
+                    files.push(path);
+                }
+            }
+        }
+    }
+    session.wait().await;
+    assert_eq!(files.len(), 30);
+    assert!(files[0].starts_with(priority));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancellation_unblocks_a_full_live_queue() {
+    let temp = tempfile::tempdir().unwrap();
+    for index in 0..6000 {
+        write_file(&temp.path().join(format!("file-{index}")), &[0u8; 1]);
+    }
+    let cancel = CancellationToken::new();
+    let (session, _updates) = spawn_scan_live(
+        [temp.path().to_path_buf()],
+        ScanOptions::default(),
+        cancel.clone(),
+    );
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    cancel.cancel();
+    let result = tokio::time::timeout(Duration::from_secs(3), session.wait())
+        .await
+        .expect("cancellation blocked on live queue");
+    assert!(result.cancelled);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
