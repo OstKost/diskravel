@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/OstKost/diskravel/actions/workflows/ci.yml/badge.svg)](https://github.com/OstKost/diskravel/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#лицензия)
-[![Rust](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org/)
+[![Rust](https://img.shields.io/badge/rust-1.92%2B-orange.svg)](https://www.rust-lang.org/)
 [![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)](#платформы)
 
 **Diskravel** — кроссплатформенный анализатор занятого дискового пространства
@@ -116,7 +116,7 @@ TUI и CLI на том же движке:
 
 ### Требования
 
-- Rust **1.85+** (edition 2021).
+- Rust **1.92+** (edition 2021).
 - Windows 10/11, macOS 12+ или Linux.
 - Терминал с UTF-8 для Unicode-интерфейса TUI.
 - Для GUI на Linux — WebKitGTK: `libwebkit2gtk-4.1-dev libappindicator3-dev

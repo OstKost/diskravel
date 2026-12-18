@@ -51,7 +51,10 @@
     "files_per_second": "files/s",
     "issues": "issues",
     "toast": "Scanned {files} files · {size}",
-    "enter_path": "Enter a path to scan"
+    "enter_path": "Enter a path to scan",
+    "not_ready": "Scanning is not available yet — waiting for the GUI bridge.",
+    "recovering": "Recovering missing scan updates…",
+    "recovery_failed": "Scan updates could not be recovered; results are partial and deletion is disabled. Scan again before deleting."
   },
   "search": {
     "placeholder": "Filter by name…  (/)",
@@ -100,7 +103,9 @@
     "depth": "Depth",
     "order_title": "Toggle sort direction",
     "fit": "Fit",
-    "fit_title": "Reset zoom (0)"
+    "fit_title": "Reset zoom (0)",
+    "show_more": "Show more",
+    "show_more_count": "Show more ({count} remaining)"
   },
   "view": {
     "label": "Chart view",
@@ -188,7 +193,8 @@
     "freed": "Freed {size} · {count} removed",
     "journal_error": "Journal error: {error}",
     "failed_targets": "{count} target(s) failed; see the details",
-    "removed_toast": "Removed {count} target(s)"
+    "removed_toast": "Removed {count} target(s)",
+    "scan_changed": "The scan changed; preview deletion again."
   },
   "toast": {
     "only_dirs": "Only directories can be opened",

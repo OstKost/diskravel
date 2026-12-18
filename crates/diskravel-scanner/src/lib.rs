@@ -200,15 +200,24 @@ impl ScanSession {
 
     /// Waits for completion. On cancellation the returned result has
     /// `cancelled == true` and a partial index.
-    pub async fn wait(mut self) -> ScanResult {
-        let join = self
+    ///
+    /// A failed scanner task is reported as an error instead of hanging the
+    /// caller; [`ScanSession::wait`] is the panicking convenience wrapper.
+    pub async fn wait_result(mut self) -> Result<ScanResult, String> {
+        let result = self
             .join
-            .take()
-            .expect("scan session can only be awaited once");
-        match join.await {
-            Ok(result) => result,
-            Err(error) => panic!("diskravel scanner task failed: {error}"),
-        }
+            .as_mut()
+            .expect("a scan session owns its task until completion")
+            .await;
+        self.join = None;
+        result.map_err(|error| format!("diskravel scanner task failed: {error}"))
+    }
+
+    /// Waits for completion, panicking if the scanner task itself failed.
+    pub async fn wait(self) -> ScanResult {
+        self.wait_result()
+            .await
+            .unwrap_or_else(|error| panic!("{error}"))
     }
 }
 
@@ -217,6 +226,37 @@ impl Drop for ScanSession {
         if self.join.is_some() {
             self.cancel.cancel();
         }
+    }
+}
+
+#[cfg(test)]
+mod session_tests {
+    use std::future::{pending, Future};
+    use std::task::{Context, Waker};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn dropping_pending_wait_cancels_the_scan() {
+        let cancel = CancellationToken::new();
+        let (_, progress) = progress::ProgressTracker::new(None);
+        let join = tokio::spawn(pending());
+        let abort = join.abort_handle();
+        let session = ScanSession {
+            cancel: cancel.clone(),
+            progress,
+            join: Some(join),
+            priority: ScanPriority::default(),
+        };
+
+        let mut wait = Box::pin(session.wait_result());
+        assert!(wait
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+            .is_pending());
+        drop(wait);
+        abort.abort();
+        assert!(cancel.is_cancelled());
     }
 }
 

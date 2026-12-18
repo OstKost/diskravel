@@ -413,22 +413,40 @@ async fn live_updates_preserve_order_and_hard_link_sizes() {
     let mut entries = Vec::new();
     while let Some(batch) = updates.recv().await {
         entries.extend(batch.into_iter().filter_map(|event| match event {
-            LiveEvent::Entry { path, entry, root } => Some((path, entry, root)),
+            LiveEvent::Entry {
+                id,
+                parent,
+                path,
+                entry,
+                root,
+            } => Some((id, parent, path, entry, root)),
             LiveEvent::Issue { .. } => None,
         }));
     }
     let result = session.wait().await;
     assert_eq!(entries.len(), 4);
-    assert!(entries[0].2);
-    for (index, (path, _, root)) in entries.iter().enumerate() {
+    assert!(entries[0].4);
+    assert_eq!(entries[0].0, result.index.roots()[0]);
+    assert_eq!(entries[0].1, None);
+    for (index, (id, parent, path, entry, root)) in entries.iter().enumerate() {
+        assert_eq!(result.index.entry(*id).unwrap().name, entry.name);
+        assert_eq!(result.index.path_of(*id).as_deref(), Some(path.as_path()));
+        assert_eq!(
+            *parent,
+            result.index.entry(*id).unwrap().parent,
+            "parent id must match the index"
+        );
         if !root {
             assert!(entries[..index]
                 .iter()
-                .any(|(parent, _, _)| Some(parent.as_path()) == path.parent()));
+                .any(|(parent_id, _, _, _, _)| Some(*parent_id) == *parent));
         }
     }
     assert_eq!(
-        entries.iter().map(|(_, entry, _)| entry.size).sum::<u64>(),
+        entries
+            .iter()
+            .map(|(_, _, _, entry, _)| entry.size)
+            .sum::<u64>(),
         result.index.total_size()
     );
     assert_eq!(result.index.total_size(), 10);
@@ -626,4 +644,135 @@ async fn failed_metadata_events_are_not_fatal() {
     let result = scan([missing], ScanOptions::default()).await;
     assert_eq!(result.index.total_files(), 0);
     assert!(result.progress.errors >= 1);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn native_lossy_path_collisions_keep_distinct_entries_and_ids() {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+
+    let temp = tempfile::tempdir().unwrap();
+    // These two native names differ only in their invalid UTF-8 byte and
+    // therefore have the same `to_string_lossy()` representation.
+    let first_name = OsString::from_vec(b"collision-\xff.bin".to_vec());
+    let second_name = OsString::from_vec(b"collision-\xfe.bin".to_vec());
+    assert_eq!(
+        first_name.to_string_lossy(),
+        second_name.to_string_lossy(),
+        "fixture must collide after lossy conversion"
+    );
+    let first_path = temp.path().join(&first_name);
+    let second_path = temp.path().join(&second_name);
+    if let Err(error) = fs::write(&first_path, [1u8; 11]) {
+        // Some filesystems (notably macOS APFS/HFS+) reject raw non-UTF-8
+        // bytes with EILSEQ. The event-layer unit test above still covers the
+        // native PathBuf collision on those hosts.
+        eprintln!("filesystem rejects non-UTF-8 names ({error}); skipping disk scan fixture");
+        return;
+    }
+    fs::write(&second_path, [2u8; 23]).unwrap();
+
+    let (session, mut updates) = spawn_scan_live(
+        [temp.path().to_path_buf()],
+        ScanOptions::default(),
+        CancellationToken::new(),
+    );
+    let mut live_ids = Vec::new();
+    let mut live_paths = Vec::new();
+    while let Some(batch) = updates.recv().await {
+        for event in batch {
+            if let LiveEvent::Entry {
+                id, path, entry, ..
+            } = event
+            {
+                if matches!(
+                    entry.name.to_string_lossy().as_ref(),
+                    "collision-\u{fffd}.bin"
+                ) {
+                    live_ids.push(id);
+                    live_paths.push(path);
+                }
+            }
+        }
+    }
+    let result = session.wait().await;
+    assert_eq!(result.index.total_files(), 2);
+    assert_eq!(result.index.total_size(), 34);
+
+    // Both sibling files are distinct entries with distinct native paths, even
+    // though their display names collide.
+    let mut entries: Vec<_> = result
+        .index
+        .iter()
+        .filter(|(_, entry)| entry.kind.is_file())
+        .map(|(id, entry)| (id, entry, result.index.path_of(id).unwrap()))
+        .collect();
+    entries.sort_by_key(|(_, entry, _)| entry.size);
+    assert_eq!(entries.len(), 2);
+    assert_ne!(entries[0].0, entries[1].0);
+    assert_eq!(entries[0].2, first_path);
+    assert_eq!(entries[1].2, second_path);
+    assert_eq!(entries[0].1.size, 11);
+    assert_eq!(entries[1].1.size, 23);
+
+    // Live events also keep both native paths and the numeric ids that the
+    // frontend can resolve back to the exact index entries.
+    assert_eq!(live_ids.len(), 2);
+    assert_ne!(live_ids[0], live_ids[1]);
+    live_paths.sort();
+    let mut expected = vec![first_path, second_path];
+    expected.sort();
+    assert_eq!(live_paths, expected);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn issue_live_events_resolve_the_directory_entry_id() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let temp = tempfile::tempdir().unwrap();
+    write_file(&temp.path().join("ok.bin"), &[0u8; 10]);
+    let denied = temp.path().join("denied");
+    write_file(&denied.join("secret.bin"), &[0u8; 100]);
+    fs::set_permissions(&denied, fs::Permissions::from_mode(0o000)).unwrap();
+    if fs::read_dir(&denied).is_ok() {
+        fs::set_permissions(&denied, fs::Permissions::from_mode(0o755)).unwrap();
+        return;
+    }
+
+    let (session, mut updates) = spawn_scan_live(
+        [temp.path().to_path_buf()],
+        ScanOptions::default(),
+        CancellationToken::new(),
+    );
+    let mut issue_events = Vec::new();
+    while let Some(batch) = updates.recv().await {
+        for event in batch {
+            if let LiveEvent::Issue {
+                id,
+                path,
+                issue,
+                skipped,
+            } = event
+            {
+                issue_events.push((id, path, issue, skipped));
+            }
+        }
+    }
+    let result = session.wait().await;
+    fs::set_permissions(&denied, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let denied_id = find_entry(&result.index, &denied)
+        .map(|(id, _)| id)
+        .unwrap();
+    let denied_entry = result.index.entry(denied_id).unwrap();
+    let matched = issue_events
+        .iter()
+        .find(|(_, path, _, _)| path == &denied)
+        .expect("issue event for denied directory");
+    assert_eq!(matched.0, Some(denied_id));
+    assert_eq!(matched.2, denied_entry.issue);
+    assert_eq!(matched.3, denied_entry.skipped);
+    assert!(denied_entry.skipped);
 }

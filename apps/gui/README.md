@@ -94,10 +94,11 @@ shortcuts.
 
 | Command | Purpose |
 |---|---|
-| `scan` | scan a path, emit `scan-progress`, return a full JSON report |
+| `scan` | stream `scan-progress` and `scan-entries` for a scan ID, then return totals and stream status |
 | `cancel_scan` | cancel the running scan |
-| `preview_delete` | build a `DeletePlan` without touching the filesystem |
-| `delete` | execute or dry-run a deletion |
+| `list_scan_entries` | read a page of entries from the final index after an interrupted stream |
+| `preview_delete` | preview deletion using entry IDs from the finished scan |
+| `delete` | execute or dry-run deletion after resolving entry IDs to native filesystem paths |
 | `export_report` / `save_report` | render or write JSON/CSV/Markdown/HTML |
 | `initial_state` | home, cwd, quick paths and journal location |
 
@@ -112,8 +113,8 @@ sudo apt-get install libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev pat
 ## Verification
 
 ```bash
-cargo build -p diskravel-gui
-cargo clippy -p diskravel-gui --all-targets -- -D warnings
-cargo test -p diskravel-gui
-node --check dist/main.js
+cargo build --locked -p diskravel-gui
+cargo clippy --locked -p diskravel-gui --all-targets -- -D warnings
+cargo test --locked -p diskravel-gui
+node --test apps/gui/tests/*.test.cjs
 ```

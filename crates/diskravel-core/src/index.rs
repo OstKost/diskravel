@@ -345,6 +345,15 @@ impl IndexBuilder {
         self.index.entries.get(id.index())
     }
 
+    /// Resolves the id of a known directory entry from its native path.
+    ///
+    /// The lookup uses the original `PathBuf` key, never a lossy string, so
+    /// distinct non-UTF-8 paths cannot collide. Used by the scanner to attach
+    /// live issue events to authoritative entry ids.
+    pub fn entry_id_for_path(&self, path: &Path) -> Option<EntryId> {
+        self.dir_paths.get(path).copied()
+    }
+
     pub fn new() -> Self {
         Self {
             index: Index {

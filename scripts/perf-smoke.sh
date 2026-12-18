@@ -1,131 +1,129 @@
 #!/usr/bin/env bash
-# Release performance/stability smoke test for Diskravel.
-#
-# Generates a synthetic tree, then exercises the release CLI end to end:
-# scan, top, export (all formats) and snapshots. Every command has to finish
-# within MAX_SECONDS and produce parseable output.
-#
-# Usage:
-#   scripts/perf-smoke.sh
-#   FILES=100000 DIRS=500 MAX_SECONDS=30 scripts/perf-smoke.sh
-#   DISKRAVEL_BIN=/path/to/diskravel RUNS=5 scripts/perf-smoke.sh
-#
-# Requires bash, coreutils (truncate) and Python 3 for JSON validation.
+# Release smoke check for scan, top, export, snapshots and cleanup preview.
+# Example: FILES=100000 DIRS=500 MAX_SECONDS=30 RUNS=5 scripts/perf-smoke.sh
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BIN="${DISKRAVEL_BIN:-}"
-FILES="${FILES:-20000}"
-DIRS="${DIRS:-200}"
-FILE_BYTES="${FILE_BYTES:-4096}"
-RUNS="${RUNS:-3}"
-MAX_SECONDS="${MAX_SECONDS:-60}"
-
-if [ -z "$BIN" ]; then
-    echo "Building release CLI (set DISKRAVEL_BIN to reuse an existing binary)..." >&2
-    cargo build --release --locked -p diskravel-cli --manifest-path "$ROOT/Cargo.toml" >&2
-    BIN="$ROOT/target/release/diskravel"
-fi
-if [ ! -x "$BIN" ]; then
-    echo "error: $BIN is not executable" >&2
-    exit 2
-fi
-
-if ! command -v python3 >/dev/null 2>&1; then
-    echo "error: python3 is required for JSON validation" >&2
-    exit 2
-fi
-
-now_ms() {
-    python3 -c 'import time; print(int(time.time() * 1000))'
-}
-
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/diskravel-perf.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
-
-TREE="$WORK/tree"
-mkdir -p "$TREE"
-PER_DIR=$(( (FILES + DIRS - 1) / DIRS ))
-
-echo "Generating $FILES files in $DIRS directories under $TREE ..."
-created=0
-for d in $(seq 1 "$DIRS"); do
-    dir="$TREE/d$d"
-    mkdir -p "$dir"
-    for f in $(seq 1 "$PER_DIR"); do
-        [ "$created" -ge "$FILES" ] && break
-        truncate -s "$FILE_BYTES" "$dir/f$f.dat"
-        created=$((created + 1))
-    done
-    [ "$created" -ge "$FILES" ] && break
-done
-echo "Created $created files ($((created * FILE_BYTES / 1024 / 1024)) MiB apparent)."
-
-failures=0
-run_timed() {
-    local label="$1"
-    shift
-    local start end elapsed
-    start="$(now_ms)"
-    if ! "$@" >"$WORK/$label.out" 2>"$WORK/$label.err"; then
-        echo "FAIL  $label: command failed" >&2
-        sed 's/^/      /' "$WORK/$label.err" >&2 || true
-        failures=$((failures + 1))
-        return 1
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export DISKRAVEL_BIN="${DISKRAVEL_BIN:-}"
+if [ -z "$DISKRAVEL_BIN" ]; then
+    cargo build --release --locked -p diskravel-cli --manifest-path "$root/Cargo.toml"
+    DISKRAVEL_BIN="${CARGO_TARGET_DIR:-$root/target}/release/diskravel"
+    if [ ! -x "$DISKRAVEL_BIN" ] && [ -x "$DISKRAVEL_BIN.exe" ]; then
+        DISKRAVEL_BIN="$DISKRAVEL_BIN.exe"
     fi
-    end="$(now_ms)"
-    elapsed=$((end - start))
-    printf "ok    %-28s %6sms\n" "$label" "$elapsed"
-    if [ "$elapsed" -gt $((MAX_SECONDS * 1000)) ]; then
-        echo "FAIL  $label: ${elapsed}ms exceeds the ${MAX_SECONDS}s gate" >&2
-        failures=$((failures + 1))
-    fi
-}
+fi
 
-check_json() {
-    local file="$1"
-    python3 - "$file" <<'PY'
+exec python3 - <<'PY'
 import json
-import sys
+import math
+import os
+from pathlib import Path
+import signal
+import subprocess
+import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
 
-with open(sys.argv[1], encoding="utf-8") as handle:
-    json.load(handle)
+binary = Path(os.environ["DISKRAVEL_BIN"]).resolve()
+if not binary.is_file() or not os.access(binary, os.X_OK):
+    raise SystemExit(f"error: {binary} is not executable")
+
+try:
+    files = int(os.getenv("FILES", "20000"))
+    dirs = int(os.getenv("DIRS", "200"))
+    file_bytes = int(os.getenv("FILE_BYTES", "4096"))
+    runs = int(os.getenv("RUNS", "3"))
+    deadline = float(os.getenv("MAX_SECONDS", "60"))
+    if files < 0 or file_bytes < 0 or dirs < 1 or runs < 1 or not (math.isfinite(deadline) and deadline > 0):
+        raise ValueError
+except ValueError:
+    raise SystemExit("error: check FILES, FILE_BYTES, DIRS, RUNS and MAX_SECONDS")
+
+
+def build_fixture(tree):
+    per_dir, extra = divmod(files, dirs)
+
+    def populate(index):
+        directory = tree / f"d{index}"
+        directory.mkdir()
+        for file in range(per_dir + (index < extra)):
+            with (directory / f"f{file}.dat").open("wb") as handle:
+                handle.truncate(file_bytes)
+
+    with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 1)) as workers:
+        for _ in workers.map(populate, range(min(files, dirs))):
+            pass
+
+
+def run(label, *args, json_output=None):
+    output = work / f"{label}.out"
+    errors = work / f"{label}.err"
+    started = time.monotonic()
+    try:
+        with output.open("wb") as stdout, errors.open("wb") as stderr:
+            with subprocess.Popen(
+                [binary, *args], stdout=stdout, stderr=stderr,
+                start_new_session=(os.name == "posix"),
+            ) as process:
+                try:
+                    code = process.wait(timeout=deadline)
+                except (subprocess.TimeoutExpired, KeyboardInterrupt):
+                    if os.name == "posix":
+                        try:
+                            os.killpg(process.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                    else:
+                        process.kill()
+                    raise
+        elapsed = (time.monotonic() - started) * 1000
+        if code:
+            raise RuntimeError(f"exit {code}: {errors.read_text(errors='replace').strip()}")
+        if json_output is not None:
+            path = output if json_output is True else json_output
+            with path.open(encoding="utf-8") as handle:
+                json.load(handle)
+    except subprocess.TimeoutExpired:
+        print(f"FAIL  {label}: exceeded the {deadline:g}s deadline and was terminated", flush=True)
+        return None
+    except (OSError, RuntimeError, ValueError) as error:
+        print(f"FAIL  {label}: {error}", flush=True)
+        return None
+
+    print(f"ok    {label:<28} {elapsed:6.0f}ms", flush=True)
+    return elapsed
+
+
+with tempfile.TemporaryDirectory(prefix="diskravel-perf.") as directory:
+    work = Path(directory)
+    tree = work / "tree"
+    tree.mkdir()
+    started = time.monotonic()
+    build_fixture(tree)
+    print(f"Created {files} files in {time.monotonic() - started:.2f}s.", flush=True)
+
+    scans = [
+        run(f"scan-{index}", "scan", tree, "--quiet", "--format", "json", json_output=True)
+        for index in range(1, runs + 1)
+    ]
+    completed = [elapsed for elapsed in scans if elapsed is not None]
+    if completed:
+        print(f"Best scan time: {min(completed):.0f}ms", flush=True)
+
+    checks = [run("top", "top", tree, "-n", "20", "--json", json_output=True)]
+    for fmt in ("json", "csv", "markdown", "html"):
+        destination = work / f"report.{fmt}"
+        checks.append(run(
+            f"export-{fmt}", "export", tree, "-f", fmt, "-o", destination,
+            json_output=destination if fmt == "json" else None,
+        ))
+    snapshot = work / "before.json"
+    saved = run("snapshot-save", "snapshot", "save", tree, "-o", snapshot, json_output=snapshot)
+    checks.append(saved)
+    if saved is not None:
+        checks.append(run("snapshot-diff", "snapshot", "diff", snapshot, snapshot))
+    checks.append(run("cleanup-preview", "cleanup", tree, "--profile", "developer", "--json", json_output=True))
+    if any(result is None for result in scans + checks):
+        raise SystemExit("Perf smoke failed.")
+    print(f"Perf smoke passed: {files} files, gate {deadline:g}s.")
 PY
-}
-
-echo
-echo "Stability: $RUNS scan runs ..."
-best=""
-for run in $(seq 1 "$RUNS"); do
-    start="$(now_ms)"
-    "$BIN" scan "$TREE" --quiet --format json >"$WORK/scan-$run.json" 2>"$WORK/scan-$run.err"
-    end="$(now_ms)"
-    elapsed=$((end - start))
-    check_json "$WORK/scan-$run.json"
-    printf "ok    scan run %-3s              %6sms\n" "$run" "$elapsed"
-    if [ -z "$best" ] || [ "$elapsed" -lt "$best" ]; then best="$elapsed"; fi
-done
-echo "Best scan time: ${best}ms"
-
-echo
-echo "Commands ..."
-run_timed top "$BIN" top "$TREE" -n 20 --json
-check_json "$WORK/top.out"
-
-run_timed export-json "$BIN" export "$TREE" -f json -o "$WORK/report.json"
-check_json "$WORK/report.json"
-run_timed export-csv "$BIN" export "$TREE" -f csv -o "$WORK/report.csv"
-run_timed export-markdown "$BIN" export "$TREE" -f markdown -o "$WORK/report.md"
-run_timed export-html "$BIN" export "$TREE" -f html -o "$WORK/report.html"
-run_timed snapshot-save "$BIN" snapshot save "$TREE" -o "$WORK/before.json"
-check_json "$WORK/before.json"
-run_timed snapshot-diff "$BIN" snapshot diff "$WORK/before.json" "$WORK/before.json"
-run_timed cleanup-preview "$BIN" cleanup "$TREE" --profile developer --json
-check_json "$WORK/cleanup-preview.out"
-
-echo
-if [ "$failures" -ne 0 ]; then
-    echo "Perf smoke failed: $failures check(s) did not pass." >&2
-    exit 1
-fi
-echo "Perf smoke passed: $created files, best scan ${best}ms, gate ${MAX_SECONDS}s."

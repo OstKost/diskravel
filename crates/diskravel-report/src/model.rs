@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use diskravel_core::{EntryId, EntryKind, Index, ScanIssueKind};
@@ -132,7 +132,7 @@ impl Report {
         let roots = index
             .roots()
             .iter()
-            .filter_map(|&id| node(index, id))
+            .filter_map(|&id| node(index, id, Path::new("")))
             .collect();
         let issues = index
             .iter()
@@ -214,24 +214,31 @@ impl Report {
 }
 
 fn root_name(root: &ReportNode) -> String {
-    std::path::Path::new(&root.path)
+    Path::new(&root.path)
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| root.path.clone())
 }
 
-fn node(index: &Index, id: EntryId) -> Option<ReportNode> {
+fn node(index: &Index, id: EntryId, parent: &Path) -> Option<ReportNode> {
     let entry = index.entry(id)?;
+    let path = parent.join(&entry.name);
     let children = index
         .children(id)
         .iter()
-        .filter_map(|&child| node(index, child))
+        .filter_map(|&child| node(index, child, &path))
         .collect();
+    let path = path.to_string_lossy().into_owned();
+    let issue = entry.issue.as_ref().map(|issue| IssueRecord {
+        path: path.clone(),
+        kind: issue_kind_label(issue.kind).to_string(),
+        message: issue.message.clone(),
+    });
 
     Some(ReportNode {
         name: entry.name_lossy(),
-        path: path_string(index, id),
+        path,
         kind: entry.kind.into(),
         size: entry.size,
         apparent_size: entry.apparent_size,
@@ -243,11 +250,7 @@ fn node(index: &Index, id: EntryId) -> Option<ReportNode> {
         symlink: entry.is_symlink,
         skipped: entry.skipped,
         hard_link_duplicate: entry.hard_link_duplicate,
-        issue: entry.issue.as_ref().map(|issue| IssueRecord {
-            path: path_string(index, id),
-            kind: issue_kind_label(issue.kind).to_string(),
-            message: issue.message.clone(),
-        }),
+        issue,
         children,
     })
 }
@@ -259,7 +262,6 @@ fn top_files(index: &Index, limit: usize) -> Vec<FileRecord> {
     let mut files: Vec<_> = index
         .iter()
         .filter(|(_, entry)| entry.kind.is_file())
-        .map(|(id, entry)| (id, entry))
         .collect();
     // Select by size before constructing paths. Only files tied at the cutoff
     // require paths to decide which entries belong in the top list.
@@ -277,8 +279,13 @@ fn top_files(index: &Index, limit: usize) -> Vec<FileRecord> {
             modified_unix: entry.modified.and_then(unix_seconds),
         })
         .collect();
-    files.sort_unstable_by(|a, b| b.size.cmp(&a.size).then_with(|| a.path.cmp(&b.path)));
-    files.truncate(limit);
+    let order =
+        |a: &FileRecord, b: &FileRecord| b.size.cmp(&a.size).then_with(|| a.path.cmp(&b.path));
+    if files.len() > limit {
+        files.select_nth_unstable_by(limit, order);
+        files.truncate(limit);
+    }
+    files.sort_unstable_by(order);
     files
 }
 
