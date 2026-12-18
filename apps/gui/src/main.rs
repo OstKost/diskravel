@@ -497,7 +497,8 @@ async fn scan(
             return Err(error);
         }
     }
-    let stream_complete = !emit_failed && sent_entries == index.len();
+    let stream_complete =
+        result.live_updates_complete && !emit_failed && sent_entries == index.len();
     let json = serde_json::json!({
         "cancelled": cancelled,
         "batches": batches,

@@ -2300,7 +2300,8 @@ async function openDelete(permanent) {
     const plan = await invoke("preview_delete", { scanId, entryIds: targets, permanent });
     if (token !== state.deletePreviewToken || isStaleScan(generation) || state.scanning) return;
     if (!state.streamComplete || state.liveRecoveryFailed) return;
-    state.deleteDialog = { scanId, entryIds: targets.slice(), permanent };
+    const canConfirm = plan.blocked === 0 && plan.executable;
+    state.deleteDialog = { scanId, entryIds: targets.slice(), permanent, canConfirm };
     renderDeleteModal(plan, permanent);
     $("delete-modal").classList.remove("hidden");
   } catch (error) {
@@ -2408,6 +2409,7 @@ async function runDelete(dryRun) {
     closeDeleteModal();
     return;
   }
+  if (!dryRun && !dialog.canConfirm) return;
   const confirmation = $("phrase-input") ? $("phrase-input").value : null;
   $("btn-delete-confirm").disabled = true;
   $("btn-dry-run").disabled = true;
@@ -2421,7 +2423,17 @@ async function runDelete(dryRun) {
       journal: null,
     });
     if (isStaleScan(dialog.scanId)) return;
-    renderDeleteResults(outcome);
+    if (state.deleteDialog === dialog) {
+      renderDeleteResults(outcome);
+      if (dryRun) {
+        $("btn-delete-confirm").disabled = !dialog.canConfirm;
+        $("btn-dry-run").disabled = false;
+      } else {
+        setTimeout(() => {
+          if (state.deleteDialog === dialog) closeDeleteModal();
+        }, 1600);
+      }
+    }
     if (!dryRun) {
       const stats = deleteStats(outcome);
       const failures = outcome.results.filter(
@@ -2433,8 +2445,10 @@ async function runDelete(dryRun) {
     }
   } catch (error) {
     toast(String(error && error.message ? error.message : error), "error");
-    $("btn-delete-confirm").disabled = false;
-    $("btn-dry-run").disabled = false;
+    if (state.deleteDialog === dialog) {
+      $("btn-delete-confirm").disabled = !dialog.canConfirm;
+      $("btn-dry-run").disabled = false;
+    }
   }
 }
 
@@ -2470,11 +2484,6 @@ function renderDeleteResults(outcome) {
     error.className = "tiny";
     error.textContent = t("delete.journal_error", { error: outcome.journal_error });
     box.append(error);
-  }
-  $("btn-dry-run").disabled = false;
-  $("btn-delete-confirm").disabled = false;
-  if (!outcome.dry_run) {
-    setTimeout(() => $("delete-modal").classList.add("hidden"), 1600);
   }
 }
 

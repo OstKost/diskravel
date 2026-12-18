@@ -410,7 +410,10 @@ mod tests {
             .into_iter()
             .map(|file| file.path)
             .collect();
-        assert_eq!(paths, ["/root/big", "/root/a", "/root/b"]);
+        assert_eq!(
+            paths,
+            ["big", "a", "b"].map(|name| root.join(name).display().to_string())
+        );
     }
 
     #[test]

@@ -71,8 +71,9 @@ pub(crate) async fn collect(
     cancel: CancellationToken,
     mut builder: IndexBuilder,
     live: Option<mpsc::Sender<Vec<LiveEvent>>>,
-) -> IndexBuilder {
+) -> (IndexBuilder, bool) {
     let mut batch = Vec::new();
+    let mut live_updates_complete = true;
     let mut ticker = tokio::time::interval(std::time::Duration::from_millis(100));
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
@@ -82,7 +83,7 @@ pub(crate) async fn collect(
             _ = ticker.tick(), if live.is_some() && !batch.is_empty() => {
                 if let Some(sender) = &live {
                     let permit = tokio::select! { biased; _ = cancel.cancelled() => break, result = sender.reserve() => result };
-                    if let Ok(permit) = permit { permit.send(std::mem::take(&mut batch)); } else { batch.clear(); }
+                    if let Ok(permit) = permit { permit.send(std::mem::take(&mut batch)); } else { live_updates_complete = false; batch.clear(); }
                 }
             }
             event = receiver.recv() => {
@@ -94,7 +95,7 @@ pub(crate) async fn collect(
                     if batch.len() >= 512 {
                         if let Some(sender) = &live {
                             let permit = tokio::select! { biased; _ = cancel.cancelled() => break, result = sender.reserve() => result };
-                            if let Ok(permit) = permit { permit.send(std::mem::take(&mut batch)); } else { batch.clear(); }
+                            if let Ok(permit) = permit { permit.send(std::mem::take(&mut batch)); } else { live_updates_complete = false; batch.clear(); }
                         }
                     }
                 }
@@ -103,16 +104,16 @@ pub(crate) async fn collect(
     }
     if let Some(sender) = &live {
         if !batch.is_empty() {
-            tokio::select! {
+            live_updates_complete &= tokio::select! {
                 biased;
-                _ = cancel.cancelled() => { let _ = tokio::time::timeout(std::time::Duration::from_millis(500), sender.send(batch)).await; }
+                _ = cancel.cancelled() => matches!(tokio::time::timeout(std::time::Duration::from_millis(500), sender.send(batch)).await, Ok(Ok(()))),
                 permit = sender.reserve() => {
-                    if let Ok(permit) = permit { permit.send(batch); }
+                    if let Ok(permit) = permit { permit.send(batch); true } else { false }
                 }
-            }
+            };
         }
     }
-    builder
+    (builder, live_updates_complete)
 }
 
 fn apply(builder: &mut IndexBuilder, event: ScanEvent, live: bool) -> Option<LiveEvent> {
@@ -169,6 +170,33 @@ fn live_entry(builder: &IndexBuilder, id: EntryId, path: PathBuf, root: bool) ->
         entry,
         root,
     })
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn undelivered_issue_marks_live_updates_incomplete() {
+    let path = PathBuf::from("root");
+    let mut builder = IndexBuilder::new();
+    let id = builder.add_root(path.clone(), EntryMeta::new(EntryKind::Directory));
+    let (events, receiver) = mpsc::channel(1);
+    events
+        .try_send(ScanEvent::Issue {
+            path,
+            issue: Some(ScanIssue::new(
+                diskravel_core::ScanIssueKind::PermissionDenied,
+                "test denied",
+            )),
+            skipped: true,
+        })
+        .unwrap();
+    drop(events);
+    let (live, updates) = mpsc::channel(1);
+    drop(updates);
+
+    let (builder, complete) =
+        collect(receiver, CancellationToken::new(), builder, Some(live)).await;
+    assert!(!complete);
+    assert!(builder.entry(id).unwrap().skipped);
 }
 
 #[cfg(all(test, unix))]
