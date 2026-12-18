@@ -123,6 +123,8 @@ impl ScanOptions {
 pub struct ScanResult {
     pub index: Index,
     pub cancelled: bool,
+    /// Whether all collected updates were sent to the live receiver.
+    pub live_updates_complete: bool,
     pub elapsed: Duration,
     /// Final progress snapshot (always has `finished == true`).
     pub progress: ProgressSnapshot,
@@ -200,15 +202,27 @@ impl ScanSession {
 
     /// Waits for completion. On cancellation the returned result has
     /// `cancelled == true` and a partial index.
-    pub async fn wait(mut self) -> ScanResult {
-        let join = self
+    ///
+    /// A failed scanner task is reported as an error instead of hanging the
+    /// caller; [`ScanSession::wait`] is the panicking convenience wrapper.
+    pub async fn wait_result(mut self) -> Result<ScanResult, String> {
+        let result = self
             .join
-            .take()
-            .expect("scan session can only be awaited once");
-        match join.await {
-            Ok(result) => result,
-            Err(error) => panic!("diskravel scanner task failed: {error}"),
+            .as_mut()
+            .expect("a scan session owns its task until completion")
+            .await;
+        self.join = None;
+        if result.is_err() {
+            self.cancel.cancel();
         }
+        result.map_err(|error| format!("diskravel scanner task failed: {error}"))
+    }
+
+    /// Waits for completion, panicking if the scanner task itself failed.
+    pub async fn wait(self) -> ScanResult {
+        self.wait_result()
+            .await
+            .unwrap_or_else(|error| panic!("{error}"))
     }
 }
 
@@ -217,6 +231,51 @@ impl Drop for ScanSession {
         if self.join.is_some() {
             self.cancel.cancel();
         }
+    }
+}
+
+#[cfg(test)]
+mod session_tests {
+    use std::future::{pending, Future};
+    use std::task::{Context, Waker};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn failed_scan_task_cancels_the_session() {
+        let cancel = CancellationToken::new();
+        let (_, progress) = progress::ProgressTracker::new(None);
+        let session = ScanSession {
+            cancel: cancel.clone(),
+            progress,
+            join: Some(tokio::spawn(async { panic!("test scanner failure") })),
+            priority: ScanPriority::default(),
+        };
+        assert!(session.wait_result().await.is_err());
+        assert!(cancel.is_cancelled());
+    }
+
+    #[tokio::test]
+    async fn dropping_pending_wait_cancels_the_scan() {
+        let cancel = CancellationToken::new();
+        let (_, progress) = progress::ProgressTracker::new(None);
+        let join = tokio::spawn(pending());
+        let abort = join.abort_handle();
+        let session = ScanSession {
+            cancel: cancel.clone(),
+            progress,
+            join: Some(join),
+            priority: ScanPriority::default(),
+        };
+
+        let mut wait = Box::pin(session.wait_result());
+        assert!(wait
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+            .is_pending());
+        drop(wait);
+        abort.abort();
+        assert!(cancel.is_cancelled());
     }
 }
 
@@ -304,7 +363,8 @@ async fn run_scan(
 ) -> ScanResult {
     let started = Instant::now();
     let (ticker, stop_ticker) = progress::spawn_ticker(tracker.clone(), options.progress_interval);
-    let builder = run_engine(
+    let stop_ticker = stop_ticker.drop_guard();
+    let (builder, live_updates_complete) = run_engine(
         paths,
         options,
         cancel.clone(),
@@ -326,12 +386,13 @@ async fn run_scan(
     if cancelled {
         tracker.set_cancelled();
     }
-    stop_ticker.cancel();
+    drop(stop_ticker);
     let _ = ticker.await;
     let progress = tracker.publish(true);
     ScanResult {
         index,
         cancelled,
+        live_updates_complete,
         elapsed: started.elapsed(),
         progress,
     }
@@ -344,7 +405,7 @@ async fn run_engine(
     tracker: Arc<progress::ProgressTracker>,
     live: Option<mpsc::Sender<Vec<LiveEvent>>>,
     priority: ScanPriority,
-) -> IndexBuilder {
+) -> (IndexBuilder, bool) {
     let (events_tx, events_rx) = mpsc::channel(options.event_buffer);
     let (dirs_tx, dirs_rx) = mpsc::unbounded_channel();
     let builder = IndexBuilder::new()

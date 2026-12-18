@@ -22,13 +22,14 @@
 //! # let _ = plan;
 //! ```
 
+use std::borrow::Cow;
 use std::fmt;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 
 /// Files above this threshold are highlighted in previews (100 MiB).
 pub const LARGE_BYTES: u64 = 100 * 1024 * 1024;
@@ -81,6 +82,7 @@ impl Risk {
 /// One path inspected for deletion.
 #[derive(Clone, Debug, Serialize)]
 pub struct Target {
+    #[serde(serialize_with = "serialize_display_path")]
     pub path: PathBuf,
     /// One of `file`, `directory`, `symlink`, `other` or `missing`.
     pub kind: String,
@@ -211,6 +213,7 @@ pub enum OutcomeStatus {
 /// Result for one target.
 #[derive(Clone, Debug, Serialize)]
 pub struct TargetOutcome {
+    #[serde(serialize_with = "serialize_display_path")]
     pub path: PathBuf,
     pub status: OutcomeStatus,
     pub size: u64,
@@ -225,6 +228,7 @@ pub struct DeleteOutcome {
     pub dry_run: bool,
     pub total_size: u64,
     pub results: Vec<TargetOutcome>,
+    #[serde(serialize_with = "serialize_optional_display_path")]
     pub journal_path: Option<PathBuf>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub journal_error: Option<String>,
@@ -400,6 +404,24 @@ pub fn default_journal_path() -> Option<PathBuf> {
     dirs::data_local_dir().map(|dir| dir.join("diskravel").join("delete-journal.jsonl"))
 }
 
+fn display_path(path: &Path) -> Cow<'_, str> {
+    match path.to_str() {
+        Some(path) => Cow::Borrowed(path),
+        None => Cow::Owned(format!("{path:?}")),
+    }
+}
+
+fn serialize_display_path<S: Serializer>(path: &Path, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(&display_path(path))
+}
+
+fn serialize_optional_display_path<S: Serializer>(
+    path: &Option<PathBuf>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    path.as_deref().map(display_path).serialize(serializer)
+}
+
 fn append_journal(path: &Path, plan: &DeletePlan, results: &[TargetOutcome]) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
@@ -408,7 +430,7 @@ fn append_journal(path: &Path, plan: &DeletePlan, results: &[TargetOutcome]) -> 
         "timestamp_unix": unix_seconds(),
         "mode": plan.mode,
         "total_size": plan.total_size,
-        "targets": plan.targets.iter().map(|target| &target.path).collect::<Vec<_>>(),
+        "targets": plan.targets.iter().map(|target| display_path(&target.path)).collect::<Vec<_>>(),
         "results": results,
     });
     let mut options = fs::OpenOptions::new();
@@ -748,6 +770,31 @@ mod tests {
         assert_eq!(plan.total_dirs, 2);
         assert!(plan.executable);
         assert!(!plan.requires_phrase);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn native_paths_with_invalid_utf8_serialize_in_plans_and_journals() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let temp = fixture();
+        let journal = temp.path().join("journal.jsonl");
+        let mut plan = DeletePlan::build([temp.path().join("big.bin")], DeleteMode::Trash);
+        let native_path = temp.path().join(OsStr::from_bytes(b"entry\xFF"));
+        plan.targets[0].path = native_path.clone();
+        let result = failed(&plan.targets[0], OutcomeStatus::Failed, "test".into());
+
+        let preview = serde_json::to_value(&plan).unwrap();
+        append_journal(&journal, &plan, &[result]).unwrap();
+        let record: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(journal).unwrap()).unwrap();
+        let display = preview["targets"][0]["path"].as_str().unwrap();
+
+        assert!(display.contains("\\xFF"));
+        assert_eq!(record["targets"][0], display);
+        assert_eq!(record["results"][0]["path"], display);
+        assert_eq!(plan.targets[0].path, native_path);
     }
 
     #[test]

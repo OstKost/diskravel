@@ -4,7 +4,7 @@
 const invoke = window.__TAURI__.core.invoke;
 const listen = window.__TAURI__.event.listen;
 
-const $ = (id) => document.getElementById(id);
+const $ = (id) => (typeof document !== "undefined" && typeof document.getElementById === "function" ? document.getElementById(id) : null);
 
 /* --------------------------------------------------------------------- i18n */
 
@@ -77,7 +77,8 @@ async function setLanguage(lang, { persist = true, rerender = true } = {}) {
   document.documentElement.lang = currentLang;
   syncLanguageSwitch();
   applyStaticTranslations();
-  if (rerender && state.report && state.currentPath) renderBrowser();
+  if (rerender && state.report && state.currentId !== null) renderBrowser();
+  if (rerender) syncScanWarnings();
   if (rerender && !$("screen-scan").classList.contains("hidden")) {
     $("scan-title").textContent = t("scan.title");
   }
@@ -85,12 +86,25 @@ async function setLanguage(lang, { persist = true, rerender = true } = {}) {
 
 const state = {
   report: null,
-  nodes: new Map(), // path -> { node, parentPath }
-  rootPath: null,
-  currentPath: null,
-  selectedPath: null,
-  marked: new Set(),
+  // EntryId (numeric, including 0) -> { id, node, parentId, provisional? }
+  nodes: new Map(),
+  rootId: null,
+  roots: [],
+  rootProvisional: false,
+  provisionalRootId: null,
+  currentId: null,
+  selectedId: null,
+  marked: new Set(), // EntryId values
   entries: [],
+  allEntries: [],
+  listLimit: 200,
+  tileLimit: 120,
+  pageSignature: null,
+  treeVersion: 0,
+  entriesCache: null,
+  radialCache: null,
+  sizeCache: null,
+  filterExtCache: { raw: null, list: [] },
   sortKey: "size",
   sortOrder: "desc",
   layout: "list",
@@ -101,20 +115,25 @@ const state = {
   zoom: { scale: 1, x: 0, y: 0 },
   rects: [],
   view: "mosaic",
-  hoverPath: null,
+  hoverId: null,
   radial: null,
   dots: null,
   dragging: null,
   hover: null,
-  plan: null,
-  deleteTargets: [],
-  deletePermanent: false,
+  deleteDialog: null,
+  deletePreviewToken: 0,
+  refreshTimer: null,
   scanning: false,
+  listenersReady: false,
   liveRenderTimer: null,
   liveLimit: 30,
   liveBatches: new Set(),
   livePending: new Map(),
   liveNext: 1,
+  liveRecoveryRequired: false,
+  liveRecoveryFailed: false,
+  liveRecoveryPromise: null,
+  liveWaitMs: 5000,
   streamComplete: true,
   scanGeneration: 0,
 };
@@ -227,7 +246,7 @@ function syncViewSwitch() {
 function setView(view, { persist = true } = {}) {
   if (!VIEWS.includes(view)) return;
   state.view = view;
-  state.hoverPath = null;
+  state.hoverId = null;
   syncViewSwitch();
   if (persist) saveUiPreferences();
   $("tooltip").classList.add("hidden");
@@ -242,6 +261,7 @@ function cycleView() {
 /* -------------------------------------------------------------- list / grid */
 
 const GRID_BATCH = 120;
+const LIST_BATCH = 200;
 let gridEntries = [];
 let gridRendered = 0;
 let gridObserver = null;
@@ -372,25 +392,201 @@ function scanOptions() {
   };
 }
 
+function isEntryId(value) {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
+function currentScanId() {
+  return String(state.scanGeneration);
+}
+
+function isStaleScan(scanId) {
+  return String(scanId) !== String(state.scanGeneration);
+}
+
+function markLiveMalformed() {
+  state.liveRecoveryRequired = true;
+  state.livePending.clear();
+}
+
+function invalidateEntriesCache() {
+  state.treeVersion += 1;
+  state.entriesCache = null;
+  state.radialCache = null;
+  state.sizeCache = null;
+}
+
+function validEntryNode(node) {
+  if (!node || typeof node !== "object") return false;
+  if (!isEntryId(node.id)) return false;
+  if (typeof node.path !== "string" || !node.path) return false;
+  if (typeof node.name !== "string") return false;
+  if (!["file", "directory", "symlink", "other"].includes(node.kind)) return false;
+  for (const field of ["size", "apparent_size", "files"]) {
+    if (!Number.isFinite(Number(node[field]))) return false;
+  }
+  return true;
+}
+
+/** Apply one EntryId-addressed update to a tree-shaped container. */
+function applyTreeUpdate(tree, update) {
+  if (!update || typeof update !== "object") return false;
+  if (update.type === "issue") {
+    if (update.issue !== null && update.issue !== undefined && typeof update.issue !== "object") {
+      return false;
+    }
+    if (update.id === null) return true; // issue without a surviving entry
+    if (!isEntryId(update.id)) return false;
+    const record = tree.nodes.get(update.id);
+    if (!record) return false;
+    record.node.issue = update.issue === undefined ? null : update.issue;
+    record.node.skipped = Boolean(update.skipped);
+    return true;
+  }
+  if (update.type !== "entry") return false;
+  if (typeof update.root !== "boolean") return false;
+  if (!validEntryNode(update.node)) return false;
+  const node = update.node;
+
+  if (update.root) {
+    if (update.parent !== null && update.parent !== undefined) return false;
+    const existing = tree.rootId === null ? null : tree.nodes.get(tree.rootId);
+    if (tree.rootId !== null && !tree.rootProvisional) return false;
+    const oldProvisionalId = tree.provisionalRootId;
+    if (tree.rootProvisional && oldProvisionalId !== null && oldProvisionalId !== node.id) {
+      tree.nodes.delete(oldProvisionalId);
+      if (tree === state) {
+        if (state.currentId === oldProvisionalId) state.currentId = node.id;
+        if (state.selectedId === oldProvisionalId) state.selectedId = node.id;
+      }
+    }
+    const stored = { ...node, children: [] };
+    if (tree.nodes.has(stored.id) && !(existing && existing.provisional)) return false;
+    tree.nodes.set(stored.id, { id: stored.id, node: stored, parentId: null, provisional: false });
+    tree.rootId = stored.id;
+    tree.roots = [stored];
+    tree.rootProvisional = false;
+    tree.provisionalRootId = null;
+    if (tree === state) {
+      if (state.currentId === null || state.currentId === undefined || state.currentId === oldProvisionalId) {
+        state.currentId = stored.id;
+      }
+      if (state.selectedId === null || state.selectedId === undefined) state.selectedId = null;
+      if (state.report) state.report.roots = tree.roots;
+    }
+    return true;
+  }
+
+  if (!isEntryId(update.parent)) return false;
+  const parentId = update.parent;
+  if (tree.nodes.has(node.id)) return false;
+  const parentRecord = tree.nodes.get(parentId);
+  if (!parentRecord || parentRecord.provisional) return false;
+  if (parentRecord.node.kind !== "directory") return false;
+
+  const stored = { ...node, children: [] };
+  const record = { id: stored.id, node: stored, parentId, provisional: false };
+  tree.nodes.set(stored.id, record);
+  parentRecord.node.children.push(stored);
+
+  const size = Number(stored.size) || 0;
+  const apparent = Number(stored.apparent_size) || 0;
+  const files = Number(stored.files) || 0;
+  const dirs = (Number(stored.dirs) || 0) + (stored.kind === "directory" ? 1 : 0);
+  let cursor = parentId;
+  while (cursor !== null && cursor !== undefined) {
+    const item = tree.nodes.get(cursor);
+    if (!item) return false;
+    item.node.size = (Number(item.node.size) || 0) + size;
+    item.node.apparent_size = (Number(item.node.apparent_size) || 0) + apparent;
+    item.node.files = (Number(item.node.files) || 0) + files;
+    item.node.dirs = (Number(item.node.dirs) || 0) + dirs;
+    cursor = item.parentId;
+  }
+  return true;
+}
+
+function syncTotalsFromRoot() {
+  const root = state.rootId === null || state.rootId === undefined
+    ? null
+    : state.nodes.get(state.rootId)?.node;
+  if (!root || !state.report || !state.report.totals) return;
+  Object.assign(state.report.totals, {
+    size: Number(root.size) || 0,
+    files: Number(root.files) || 0,
+    dirs: Number(root.dirs) || 0,
+  });
+}
+
+function syncScanWarnings() {
+  const warning = $("scan-incomplete");
+  if (!warning) return;
+  const show = !state.scanning && !state.streamComplete && Boolean(state.report);
+  warning.textContent = t(state.liveRecoveryFailed ? "scan.recovery_failed" : "scan.incomplete");
+  warning.classList.toggle("hidden", !show);
+}
+
+function scheduleLiveRender() {
+  if (state.liveRenderTimer) return;
+  const scanId = currentScanId();
+  state.liveRenderTimer = setTimeout(() => {
+    state.liveRenderTimer = null;
+    if (!state.scanning || isStaleScan(scanId)) return;
+    const list = $("file-list");
+    if (!list) return;
+    const scrollTop = list.scrollTop;
+    renderBrowser();
+    list.scrollTop = scrollTop;
+  }, 250);
+}
+
 async function startScan(path) {
-  path = String(path || "").trim();
-  if (!path) {
+  path = String(path || "");
+  if (!path.trim()) {
     toast(t("scan.enter_path"), "error");
     return;
   }
+  if (!state.listenersReady) {
+    toast(t("scan.not_ready"), "error");
+    return;
+  }
   if (state.scanning) return;
+  closeDeleteModal();
+  if (state.liveRenderTimer) {
+    clearTimeout(state.liveRenderTimer);
+    state.liveRenderTimer = null;
+  }
+  if (state.refreshTimer) {
+    clearTimeout(state.refreshTimer);
+    state.refreshTimer = null;
+  }
   state.scanning = true;
   const scanId = String(++state.scanGeneration);
   state.streamComplete = true;
   state.liveBatches.clear();
   state.livePending.clear();
   state.liveNext = 1;
-  $("scan-incomplete").classList.add("hidden");
+  state.liveRecoveryRequired = false;
+  state.liveRecoveryFailed = false;
+  state.liveRecoveryPromise = null;
   state.liveLimit = 30;
+  state.listLimit = 200;
+  state.pageSignature = null;
+  state.tileLimit = 120;
+  const root = {
+    id: 0, path, name: baseName(path), kind: "directory", size: 0,
+    apparent_size: 0, files: 0, dirs: 0, depth: 0, children: [],
+    modified_unix: null, hidden: false, symlink: false,
+    skipped: false, hard_link_duplicate: false, issue: null,
+  };
+  setReport({ roots: [root], cancelled: false, totals: { size: 0, apparent_size: 0, files: 0, dirs: 0, issues: 0 } });
+  state.rootProvisional = true;
+  state.provisionalRootId = root.id;
+  const provisional = state.nodes.get(root.id);
+  if (provisional) provisional.provisional = true;
+  const warning = $("scan-incomplete");
+  if (warning) warning.classList.add("hidden");
   setScanControls();
-  const root = { path, name: baseName(path), kind: "directory", size: 0,
-    apparent_size: 0, files: 0, dirs: 0, depth: 0, children: [] };
-  setReport({ roots: [root], cancelled: false, totals: { size: 0, files: 0, dirs: 0, issues: 0 } });
   $("live-summary").textContent = t("scan.waiting");
   $("btn-live-cancel").disabled = false;
   showScreen("browser");
@@ -404,37 +600,82 @@ async function startScan(path) {
   $("btn-cancel").disabled = false;
   try {
     const report = await invoke("scan", { path, scanId, options: scanOptions() });
-    const received = await waitForLiveBatches(report.batches);
-    const scrollTop = $("file-list").scrollTop;
-    state.streamComplete = report.stream_complete && received;
-    state.report.cancelled = report.cancelled;
-    if (state.streamComplete) state.report.totals = report.totals;
-    $("scan-stopped").classList.toggle("hidden", !report.cancelled);
-    $("scan-incomplete").classList.toggle("hidden", state.streamComplete);
+    if (isStaleScan(scanId)) return;
+    const received = await waitForLiveBatches(report && report.batches, scanId);
+    if (isStaleScan(scanId)) return;
+    const emptyCancellation = report?.cancelled && report.entry_count === 0;
+    const needsRecovery = !emptyCancellation && Boolean(
+      state.liveRecoveryRequired ||
+      !report ||
+      !report.stream_complete ||
+      !received ||
+      state.rootProvisional ||
+      !isEntryId(state.rootId) ||
+      !state.nodes.has(state.rootId) ||
+      (Number.isInteger(report.entry_count) && report.entry_count !== state.nodes.size),
+    );
+    let recovered = false;
+    if (needsRecovery) {
+      $("live-summary").textContent = t("scan.recovering");
+      state.livePending.clear();
+      const outcome = await recoverScan(scanId, { expectedEntries: report?.entry_count });
+      if (outcome.stale || isStaleScan(scanId)) return;
+      recovered = Boolean(outcome.ok);
+    }
+    if (isStaleScan(scanId)) return;
+    if (needsRecovery && !recovered) {
+      state.liveRecoveryFailed = true;
+      state.streamComplete = false;
+    } else {
+      state.streamComplete = Boolean(emptyCancellation || (needsRecovery ? recovered : report?.stream_complete && received));
+      if (state.streamComplete) {
+        state.liveRecoveryFailed = false;
+        if (report && report.totals) state.report.totals = report.totals;
+        else syncTotalsFromRoot();
+      }
+    }
+    state.report.cancelled = Boolean(report && report.cancelled);
+    $("scan-stopped").classList.toggle("hidden", !state.report.cancelled);
+    if (state.liveRenderTimer) {
+      clearTimeout(state.liveRenderTimer);
+      state.liveRenderTimer = null;
+    }
     state.scanning = false;
     setScanControls();
+    syncScanWarnings();
+    invalidateEntriesCache();
+    const scrollTop = $("file-list").scrollTop;
     renderBrowser();
     $("file-list").scrollTop = scrollTop;
     saveRecent(path, state.report.totals.size);
     showScreen("browser");
-    toast(
-      t(report.cancelled ? "scan.stopped_toast" : "scan.toast", {
-        files: state.report.totals.files.toLocaleString(),
-        size: human(state.report.totals.size),
-      }),
-      report.cancelled ? "info" : "success",
-    );
+    if (!state.streamComplete || state.liveRecoveryFailed) {
+      toast(t("scan.recovery_failed"), "error");
+    } else {
+      toast(
+        t(state.report.cancelled ? "scan.stopped_toast" : "scan.toast", {
+          files: Number(state.report.totals.files || 0).toLocaleString(),
+          size: human(state.report.totals.size),
+        }),
+        state.report.cancelled ? "info" : "success",
+      );
+    }
   } catch (error) {
+    if (isStaleScan(scanId)) return;
     state.scanning = false;
+    if (state.liveRenderTimer) {
+      clearTimeout(state.liveRenderTimer);
+      state.liveRenderTimer = null;
+    }
     setScanControls();
     showScreen("start");
-    toast(String(error), "error");
+    toast(String(error && error.message ? error.message : error), "error");
   }
 }
 
 function updateProgress(progress) {
   if (state.scanning) {
-    if (state.report) state.report.totals.issues = Number(progress.errors || 0);
+    if (state.report && state.report.totals) state.report.totals.issues = Number(progress.errors || 0);
     $("live-summary").textContent = $("btn-live-cancel").disabled ? t("scan.cancelling") :
       (progress.phase === "finalizing" || progress.phase === "finished") ? t("scan.finalizing") :
       t("scan.live", { files: Number(progress.filesScanned || 0).toLocaleString(), size: human(progress.bytesScanned || 0) });
@@ -450,128 +691,232 @@ function updateProgress(progress) {
 }
 
 function setScanControls() {
-  $("live-status").classList.toggle("hidden", !state.scanning);
+  const liveStatus = $("live-status");
+  if (liveStatus) liveStatus.classList.toggle("hidden", !state.scanning);
   for (const selector of ["#btn-trash", "#btn-permanent", "#btn-rescan", "[data-export]"]) {
     document.querySelectorAll(selector).forEach((el) => {
-      el.disabled = state.scanning || (!state.streamComplete && (selector === "#btn-trash" || selector === "#btn-permanent"));
+      const deletion = selector === "#btn-trash" || selector === "#btn-permanent";
+      el.disabled = state.scanning ||
+        (deletion && (state.rootProvisional || !state.streamComplete || state.liveRecoveryFailed));
     });
   }
 }
 
-async function waitForLiveBatches(count) {
-  const deadline = Date.now() + 5000;
-  while (state.liveBatches.size < count && Date.now() < deadline) {
+async function waitForLiveBatches(count, scanId = currentScanId()) {
+  const target = Math.max(0, Number(count) || 0);
+  const deadline = Date.now() + (Number(state.liveWaitMs) || 0);
+  while (
+    state.scanning &&
+    !isStaleScan(scanId) &&
+    !state.liveRecoveryRequired &&
+    state.liveBatches.size < target &&
+    Date.now() < deadline
+  ) {
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
-  return state.liveBatches.size === count;
+  if (isStaleScan(scanId)) return false;
+  return state.liveBatches.size >= target;
 }
 
 function applyLiveEntries(updates) {
-  if (!state.scanning) return;
+  if (!state.scanning) return false;
+  if (!Array.isArray(updates)) {
+    markLiveMalformed();
+    return false;
+  }
   for (const update of updates) {
-    if (update.type === "issue") {
-      const item = state.nodes.get(update.path)?.node;
-      if (item) { item.issue = update.issue; item.skipped = update.skipped; }
-      continue;
-    }
-    const node = update.node;
-    if (update.root) {
-      if (state.rootPath !== node.path) {
-        state.report.roots = [node];
-        state.nodes.clear();
-        state.rootPath = node.path;
-        state.currentPath = node.path;
-      } else {
-        state.report.roots = [node];
-      }
-      state.nodes.set(node.path, { node, parentPath: null });
-      continue;
-    }
-    const parent = state.nodes.get(update.parent)?.node;
-    if (!parent || state.nodes.has(node.path)) continue;
-    parent.children.push(node);
-    state.nodes.set(node.path, { node, parentPath: update.parent });
-    let path = update.parent;
-    while (path) {
-      const item = state.nodes.get(path);
-      if (!item) break;
-      item.node.size += node.size;
-      item.node.apparent_size += node.apparent_size;
-      item.node.files += node.files;
-      item.node.dirs += node.kind === "directory" ? 1 : 0;
-      path = item.parentPath;
+    if (!applyTreeUpdate(state, update)) {
+      markLiveMalformed();
+      return false;
     }
   }
-  const root = state.nodes.get(state.rootPath)?.node;
-  if (root) Object.assign(state.report.totals, { size: root.size, files: root.files, dirs: root.dirs });
-  if (!state.liveRenderTimer) state.liveRenderTimer = setTimeout(() => {
-    state.liveRenderTimer = null;
-    if (!state.scanning) return;
-    const scrollTop = $("file-list").scrollTop;
-    renderBrowser();
-    $("file-list").scrollTop = scrollTop;
-  }, 250);
+  syncTotalsFromRoot();
+  invalidateEntriesCache();
+  scheduleLiveRender();
+  return true;
 }
 
 function receiveLiveBatch(payload) {
-  if (!state.scanning || payload.scanId !== String(state.scanGeneration) || !Number.isInteger(payload.sequence) || payload.sequence < state.liveNext) return;
-  state.livePending.set(payload.sequence, payload.updates || []);
+  if (!state.scanning || state.liveRecoveryRequired || !payload || typeof payload !== "object") return;
+  if (String(payload.scanId) !== currentScanId()) return;
+  const sequence = payload.sequence;
+  if (!Number.isInteger(sequence) || sequence < 1 || sequence - state.liveNext > 64) {
+    markLiveMalformed();
+    return;
+  }
+  if (sequence < state.liveNext || state.liveBatches.has(sequence) || state.livePending.has(sequence)) return;
+  if (!Array.isArray(payload.updates)) {
+    markLiveMalformed();
+    return;
+  }
+  state.livePending.set(sequence, payload.updates);
   while (state.livePending.has(state.liveNext)) {
-    applyLiveEntries(state.livePending.get(state.liveNext));
+    const updates = state.livePending.get(state.liveNext);
     state.livePending.delete(state.liveNext);
-    state.liveBatches.add(state.liveNext++);
+    const appliedSequence = state.liveNext;
+    state.liveNext += 1;
+    state.liveBatches.add(appliedSequence);
+    if (!applyLiveEntries(updates)) break;
+  }
+}
+
+async function recoverScan(scanId, { expectedEntries } = {}) {
+  if (isStaleScan(scanId)) return { stale: true, ok: false };
+  if (state.liveRecoveryPromise) return state.liveRecoveryPromise;
+  const promise = (async () => {
+    const previousCurrent = state.currentId;
+    const previousSelected = state.selectedId;
+    const previousMarked = new Set(state.marked);
+    const fresh = {
+      nodes: new Map(),
+      rootId: null,
+      roots: [],
+      rootProvisional: false,
+      provisionalRootId: null,
+    };
+    let offset = 0;
+    const summary = $("live-summary");
+    if (summary) summary.textContent = t("scan.recovering");
+    try {
+      while (true) {
+        if (isStaleScan(scanId)) return { stale: true, ok: false };
+        const page = await invoke("list_scan_entries", { scanId, offset });
+        if (isStaleScan(scanId)) return { stale: true, ok: false };
+        if (!page || typeof page !== "object" || !Array.isArray(page.updates)) {
+          throw new Error("malformed recovery response");
+        }
+        if (!Object.prototype.hasOwnProperty.call(page, "nextOffset")) {
+          throw new Error("malformed recovery response");
+        }
+        if (page.updates.length > 512) throw new Error("recovery page too large");
+        for (const update of page.updates) {
+          if (!applyTreeUpdate(fresh, update)) throw new Error("malformed recovery update");
+        }
+        const next = page.nextOffset;
+        if (next === null) break;
+        if (page.updates.length === 0 || next !== offset + page.updates.length) {
+          throw new Error("invalid recovery offset");
+        }
+        offset = next;
+      }
+      if (fresh.rootId === null || !fresh.nodes.has(fresh.rootId)) {
+        throw new Error("recovery returned no root");
+      }
+      if (Number.isInteger(expectedEntries) && fresh.nodes.size !== expectedEntries) {
+        throw new Error("incomplete recovery result");
+      }
+      if (isStaleScan(scanId)) return { stale: true, ok: false };
+      state.nodes = fresh.nodes;
+      state.rootId = fresh.rootId;
+      state.roots = fresh.roots;
+      state.rootProvisional = false;
+      state.provisionalRootId = null;
+      if (state.report) state.report.roots = fresh.roots;
+      state.currentId = previousCurrent !== null && previousCurrent !== undefined && fresh.nodes.has(previousCurrent)
+        ? previousCurrent
+        : fresh.rootId;
+      state.selectedId = previousSelected !== null && previousSelected !== undefined && fresh.nodes.has(previousSelected)
+        ? previousSelected
+        : null;
+      state.marked = new Set([...previousMarked].filter((id) => fresh.nodes.has(id)));
+      state.liveRecoveryRequired = false;
+      state.liveRecoveryFailed = false;
+      invalidateEntriesCache();
+      syncTotalsFromRoot();
+      return { stale: false, ok: true };
+    } catch (error) {
+      if (isStaleScan(scanId)) return { stale: true, ok: false };
+      state.liveRecoveryFailed = true;
+      state.liveRecoveryRequired = true;
+      return { stale: false, ok: false, error: String(error?.message ?? error) };
+    } finally {
+      if (state.liveRecoveryPromise === promise) state.liveRecoveryPromise = null;
+    }
+  })();
+  state.liveRecoveryPromise = promise;
+  try {
+    return await promise;
+  } finally {
+    if (state.liveRecoveryPromise === promise) state.liveRecoveryPromise = null;
   }
 }
 
 function setReport(report) {
   state.report = report;
-  $("scan-stopped").classList.toggle("hidden", !report.cancelled);
+  const stopped = $("scan-stopped");
+  if (stopped) stopped.classList.toggle("hidden", !report.cancelled);
   state.nodes.clear();
+  state.roots = [];
+  state.rootId = null;
+  state.rootProvisional = false;
+  state.provisionalRootId = null;
   state.marked.clear();
-  state.selectedPath = null;
+  state.selectedId = null;
   state.query = "";
-  state.hoverPath = null;
-  $("search-input").value = "";
-  for (const root of report.roots) indexNodes(root, null);
-  state.rootPath = report.roots.length ? report.roots[0].path : null;
-  state.currentPath = state.rootPath;
+  state.hoverId = null;
+  const search = $("search-input");
+  if (search) search.value = "";
+  for (const root of report.roots || []) {
+    if (!isEntryId(root.id)) root.id = 0;
+    indexNodes(root, null, state.roots);
+  }
+  state.rootId = state.roots.length ? state.roots[0].id : null;
+  state.currentId = state.rootId;
   resetZoom();
+  invalidateEntriesCache();
   renderBrowser();
 }
 
-function indexNodes(node, parentPath) {
-  state.nodes.set(node.path, { node, parentPath });
-  for (const child of node.children || []) indexNodes(child, node.path);
+function indexNodes(node, parentId, roots = null) {
+  if (!node || !isEntryId(node.id)) return;
+  if (!Array.isArray(node.children)) node.children = [];
+  state.nodes.set(node.id, { id: node.id, node, parentId: parentId === undefined ? null : parentId });
+  if (roots) roots.push(node);
+  for (const child of node.children) indexNodes(child, node.id);
 }
 
 /* -------------------------------------------------------------- browsing */
 
 function currentNode() {
-  return state.nodes.get(state.currentPath)?.node || null;
+  if (state.currentId === null || state.currentId === undefined) return null;
+  return state.nodes.get(state.currentId)?.node || null;
 }
 
-function parentPathOf(path) {
-  return state.nodes.get(path)?.parentPath || null;
+function parentIdOf(id) {
+  if (id === null || id === undefined) return null;
+  return state.nodes.get(id)?.parentId ?? null;
 }
 
 function matchesName(node) {
   if (!state.query) return true;
-  const haystack = state.caseSensitive ? node.name : node.name.toLowerCase();
+  const name = String(node.name ?? "");
+  const haystack = state.caseSensitive ? name : name.toLowerCase();
   const needle = state.caseSensitive ? state.query : state.query.toLowerCase();
   return haystack.includes(needle);
+}
+
+let filterExtCacheRaw = null;
+let filterExtCacheList = [];
+
+function parsedExtensions() {
+  const raw = String(state.filters.ext || "").trim();
+  if (filterExtCacheRaw === raw) return filterExtCacheList;
+  filterExtCacheRaw = raw;
+  filterExtCacheList = raw
+    ? raw
+        .split(/[,\s]+/)
+        .map((value) => value.replace(/^\./, "").toLowerCase())
+        .filter(Boolean)
+    : [];
+  return filterExtCacheList;
 }
 
 function passesFilters(node) {
   const filters = state.filters;
   if (filters.kind !== "all" && node.kind !== filters.kind) return false;
-  if (node.size < Number(filters.minSize)) return false;
-  if (filters.ext.trim()) {
-    const wanted = filters.ext
-      .split(/[,\s]+/)
-      .map((value) => value.replace(/^\./, "").toLowerCase())
-      .filter(Boolean);
-    if (wanted.length && !wanted.includes(extension(node.name))) return false;
-  }
+  if ((Number(node.size) || 0) < Number(filters.minSize)) return false;
+  const wanted = parsedExtensions();
+  if (wanted.length && !wanted.includes(extension(String(node.name ?? "")))) return false;
   if (filters.hidden === "hide" && node.hidden) return false;
   if (filters.hidden === "only" && !node.hidden) return false;
   if (filters.symlink === "hide" && node.symlink) return false;
@@ -579,58 +924,102 @@ function passesFilters(node) {
   return true;
 }
 
+let nameCollator = null;
+
+function compareNames(a, b) {
+  if (!nameCollator && typeof Intl !== "undefined" && Intl.Collator) {
+    nameCollator = new Intl.Collator();
+  }
+  return nameCollator
+    ? nameCollator.compare(String(a ?? ""), String(b ?? ""))
+    : String(a ?? "").localeCompare(String(b ?? ""));
+}
+
 function sortNodes(nodes) {
   const compare = {
-    size: (a, b) => a.size - b.size,
-    name: (a, b) => a.name.localeCompare(b.name),
+    size: (a, b) => (Number(a.size) || 0) - (Number(b.size) || 0),
+    name: (a, b) => compareNames(a.name, b.name),
     modified: (a, b) => (a.modified_unix || 0) - (b.modified_unix || 0),
     files: (a, b) => (a.files || 0) - (b.files || 0),
     depth: (a, b) => (a.depth || 0) - (b.depth || 0),
-  }[state.sortKey] || ((a, b) => a.size - b.size);
+  }[state.sortKey] || ((a, b) => (Number(a.size) || 0) - (Number(b.size) || 0));
 
   nodes.sort((a, b) => {
     const primary = compare(a, b);
-    const tie = primary === 0 ? a.name.localeCompare(b.name) : primary;
+    const tie = primary === 0 ? compareNames(a.name, b.name) : primary;
     return state.sortOrder === "asc" ? tie : -tie;
   });
+}
+
+function entriesCacheKey() {
+  const filters = state.filters;
+  return [
+    state.treeVersion,
+    state.currentId,
+    state.query,
+    state.caseSensitive ? 1 : 0,
+    state.globalSearch ? 1 : 0,
+    filters.kind,
+    filters.minSize,
+    filters.ext,
+    filters.hidden,
+    filters.symlink,
+    state.sortKey,
+    state.sortOrder,
+  ].join("\u0000");
 }
 
 function visibleEntries() {
   const current = currentNode();
   if (!current) return [];
+  const key = entriesCacheKey();
+  if (state.entriesCache && state.entriesCache.key === key) {
+    return state.entriesCache.entries;
+  }
 
   let nodes;
   if (state.query && state.globalSearch) {
     nodes = [];
-    for (const { node, parentPath } of state.nodes.values()) {
-      if (!parentPath) continue; // skip the scan root itself
-      if (!matchesName(node)) continue;
+    for (const record of state.nodes.values()) {
+      if (record.parentId === null || record.parentId === undefined) continue; // skip roots
+      const node = record.node;
+      if (!matchesName(node) || !passesFilters(node)) continue;
       nodes.push(node);
     }
   } else {
-    nodes = (current.children || [])
-      .map((child) => state.nodes.get(child.path)?.node)
-      .filter(Boolean)
-      .filter(matchesName);
+    nodes = [];
+    for (const child of current.children || []) {
+      const node = state.nodes.get(child.id)?.node || child;
+      if (!node) continue;
+      if (!matchesName(node) || !passesFilters(node)) continue;
+      nodes.push(node);
+    }
   }
-  nodes = nodes.filter(passesFilters);
   sortNodes(nodes);
+  state.entriesCache = { key, entries: nodes };
   return nodes;
 }
 
 function renderBrowser() {
-  if (!state.report || !state.currentPath) return;
+  if (!state.report || state.currentId === null) return;
   renderBreadcrumb();
   const current = currentNode();
   const allEntries = visibleEntries();
+  const signature = entriesCacheKey() + "\u0000" + (state.scanning ? "live" : "done");
+  if (signature !== state.pageSignature) {
+    state.pageSignature = signature;
+    state.tileLimit = 120;
+    state.listLimit = LIST_BATCH;
+  }
   const entries = state.scanning ? allEntries.slice(0, state.liveLimit) : allEntries;
   $("btn-live-more").classList.toggle("hidden", !state.scanning || entries.length >= allEntries.length);
+  state.allEntries = allEntries;
   state.entries = entries;
-  if (state.selectedPath && !state.nodes.has(state.selectedPath)) state.selectedPath = null;
+  if (state.selectedId !== null && !state.nodes.has(state.selectedId)) state.selectedId = null;
 
   $("center-title").textContent = state.query && state.globalSearch
     ? t("browser.search_title", { count: entries.length })
-    : t("browser.entries_title", { path: state.currentPath, count: entries.length });
+    : t("browser.entries_title", { path: current?.path || "", count: entries.length });
   $("list-title").textContent = state.query && state.globalSearch
     ? t("browser.search_results")
     : directoryName(current) || t("browser.contents");
@@ -646,21 +1035,22 @@ function renderBrowser() {
 function renderBreadcrumb() {
   const container = $("breadcrumb");
   container.replaceChildren();
-  if (!state.rootPath || !state.currentPath) return;
+  if (state.rootId === null || state.currentId === null) return;
 
-  const parts = [{ label: baseName(state.rootPath) || state.rootPath, path: state.rootPath }];
-  const separator = state.rootPath.includes("\\") ? "\\" : "/";
-  const relative = state.currentPath
-    .slice(state.rootPath.length)
-    .split(/[\\/]/)
-    .filter(Boolean);
-  let accumulated = state.rootPath.replace(/[\\/]$/, "");
-  for (const segment of relative) {
-    accumulated += separator + segment;
-    parts.push({ label: segment, path: accumulated });
+  const chain = [];
+  const seen = new Set();
+  let cursor = state.currentId;
+  while (cursor !== null && cursor !== undefined && !seen.has(cursor)) {
+    seen.add(cursor);
+    const record = state.nodes.get(cursor);
+    if (!record) break;
+    chain.push({ id: record.id, node: record.node });
+    cursor = record.parentId ?? null;
   }
+  chain.reverse();
+  if (!chain.length) return;
 
-  parts.forEach((part, index) => {
+  chain.forEach((part, index) => {
     if (index > 0) {
       const separatorElement = document.createElement("span");
       separatorElement.className = "sep";
@@ -668,21 +1058,23 @@ function renderBreadcrumb() {
       container.append(separatorElement);
     }
     const button = document.createElement("button");
-    button.textContent = part.label;
-    button.title = part.path;
-    button.addEventListener("click", () => navigateTo(part.path, null));
+    button.textContent = part.id === state.rootId
+      ? (baseName(part.node.path) || part.node.name || part.node.path)
+      : part.node.name;
+    button.title = part.node.path;
+    button.addEventListener("click", () => navigateTo(part.id, null));
     container.append(button);
   });
 }
 
-/** An entry path that exists in the visible list for the current selection. */
-function selectedListPath(entries = state.entries) {
-  if (!state.selectedPath) return null;
-  if (entries.some((node) => node.path === state.selectedPath)) return state.selectedPath;
-  let parent = parentPathOf(state.selectedPath);
-  while (parent) {
-    if (entries.some((node) => node.path === parent)) return parent;
-    parent = parentPathOf(parent);
+/** An EntryId that exists in the visible list for the current selection. */
+function selectedListId(entries = state.entries) {
+  if (state.selectedId === null || state.selectedId === undefined) return null;
+  if (entries.some((node) => node.id === state.selectedId)) return state.selectedId;
+  let parent = parentIdOf(state.selectedId);
+  while (parent !== null && parent !== undefined) {
+    if (entries.some((node) => node.id === parent)) return parent;
+    parent = parentIdOf(parent);
   }
   return null;
 }
@@ -726,12 +1118,12 @@ function cardTone(node) {
 function createCard(node, selectedRow) {
   const card = document.createElement("article");
   card.className = `card ${node.kind === "directory" ? "folder" : "file"} ${cardTone(node)}`;
-  card.dataset.path = node.path;
+  card.dataset.id = String(node.id);
   card.setAttribute("role", "option");
-  card.setAttribute("aria-selected", String(node.path === selectedRow));
+  card.setAttribute("aria-selected", String(node.id === selectedRow));
   card.title = `${node.name}\n${node.path}`;
-  if (node.path === selectedRow) card.classList.add("selected");
-  if (state.marked.has(node.path)) card.classList.add("marked");
+  if (node.id === selectedRow) card.classList.add("selected");
+  if (state.marked.has(node.id)) card.classList.add("marked");
 
   const top = document.createElement("div");
   top.className = "card-top";
@@ -745,10 +1137,10 @@ function createCard(node, selectedRow) {
   mark.className = "card-mark";
   mark.title = t("mark.tooltip");
   mark.setAttribute("aria-label", t("mark.tooltip"));
-  mark.textContent = state.marked.has(node.path) ? "●" : "○";
+  mark.textContent = state.marked.has(node.id) ? "●" : "○";
   mark.addEventListener("click", (event) => {
     event.stopPropagation();
-    toggleMark(node.path);
+    toggleMark(node.id);
   });
   top.append(icon, mark);
 
@@ -767,12 +1159,26 @@ function createCard(node, selectedRow) {
   meta.append(size, date);
 
   card.append(top, name, meta);
-  card.addEventListener("click", () => selectNode(node.path, false));
+  card.addEventListener("click", () => selectNode(node.id, false));
   card.addEventListener("dblclick", () => openNode(node));
   return card;
 }
 
-function appendGridBatch(selectedRow = selectedListPath()) {
+function updateLoadMoreButton(total = state.layout === "grid" ? gridEntries.length : listEntries.length) {
+  const button = typeof document !== "undefined" && typeof document.getElementById === "function"
+    ? $("btn-list-more")
+    : null;
+  if (!button) return;
+  const shown = state.layout === "grid" ? gridRendered : listRendered;
+  const remaining = Math.max(0, total - shown);
+  button.classList.toggle("hidden", remaining === 0);
+  button.disabled = remaining === 0;
+  button.textContent = remaining
+    ? t("browser.show_more_count", { count: remaining.toLocaleString() })
+    : t("browser.show_more");
+}
+
+function appendGridBatch(selectedRow = selectedListId()) {
   if (!gridSentinel) return;
   const next = Math.min(gridEntries.length, gridRendered + GRID_BATCH);
   const fragment = document.createDocumentFragment();
@@ -789,9 +1195,11 @@ function appendGridBatch(selectedRow = selectedListPath()) {
     }
     gridSentinel.remove();
     gridSentinel = null;
+    updateLoadMoreButton(gridEntries.length);
     return;
   }
   observeGridSentinel();
+  updateLoadMoreButton(gridEntries.length);
 }
 
 function observeGridSentinel() {
@@ -805,67 +1213,81 @@ function observeGridSentinel() {
   gridObserver.observe(gridSentinel);
 }
 
+function createRow(node, selectedRow) {
+  const row = document.createElement("div");
+  row.className = "row";
+  row.setAttribute("role", "option");
+  row.dataset.id = String(node.id);
+  row.setAttribute("aria-selected", String(node.id === selectedRow));
+  if (node.id === selectedRow) row.classList.add("selected");
+  if (state.marked.has(node.id)) row.classList.add("marked");
+
+  const icon = document.createElement("span");
+  icon.className = "icon";
+  icon.textContent = state.marked.has(node.id)
+    ? "●"
+    : node.kind === "directory"
+      ? "▸"
+      : node.symlink
+        ? "⤷"
+        : "·";
+  icon.title = t("mark.tooltip");
+  icon.addEventListener("click", (event) => {
+    event.stopPropagation();
+    toggleMark(node.id);
+  });
+
+  const name = document.createElement("span");
+  name.className = "name";
+  name.textContent = node.name;
+  if (state.query && state.globalSearch) {
+    const sub = document.createElement("span");
+    sub.className = "sub";
+    sub.textContent = node.path;
+    name.append(sub);
+  }
+
+  const size = document.createElement("span");
+  size.className = "size";
+  size.textContent = human(node.size);
+
+  row.append(icon, name, size);
+  row.addEventListener("click", () => selectNode(node.id, false));
+  row.addEventListener("dblclick", () => openNode(node));
+  return row;
+}
+
 function renderRows(entries, selectedRow) {
   const container = $("file-list");
+  const fragment = document.createDocumentFragment();
   for (const node of entries) {
-    const row = document.createElement("div");
-    row.className = "row";
-    row.setAttribute("role", "option");
-    row.dataset.path = node.path;
-    if (node.path === selectedRow) row.classList.add("selected");
-    if (state.marked.has(node.path)) row.classList.add("marked");
-
-    const icon = document.createElement("span");
-    icon.className = "icon";
-    icon.textContent = state.marked.has(node.path)
-      ? "●"
-      : node.kind === "directory"
-        ? "▸"
-        : node.symlink
-          ? "⤷"
-          : "·";
-    icon.title = t("mark.tooltip");
-    icon.addEventListener("click", (event) => {
-      event.stopPropagation();
-      toggleMark(node.path);
-    });
-
-    const name = document.createElement("span");
-    name.className = "name";
-    name.textContent = node.name;
-    if (state.query && state.globalSearch) {
-      const sub = document.createElement("span");
-      sub.className = "sub";
-      sub.textContent = node.path;
-      name.append(sub);
-    }
-
-    const size = document.createElement("span");
-    size.className = "size";
-    size.textContent = human(node.size);
-
-    row.append(icon, name, size);
-    row.addEventListener("click", () => selectNode(node.path, false));
-    row.addEventListener("dblclick", () => openNode(node));
-    container.append(row);
+    fragment.append(createRow(node, selectedRow));
   }
+  container.append(fragment);
 }
 
 function renderFolderStrip(entries) {
   const strip = $("folder-strip");
   const head = document.querySelector(".folder-strip-head");
   strip.replaceChildren();
-  const folders = entries.filter((node) => node.kind === "directory");
-  if (head) head.classList.toggle("hidden", folders.length === 0);
-  $("folder-count").textContent = folders.length
-    ? t("browser.items", { count: folders.length })
+  let folderCount = 0;
+  const folders = [];
+  for (const node of entries) {
+    if (node.kind !== "directory") continue;
+    folderCount += 1;
+    if (folders.length < 8) folders.push(node);
+  }
+  if (head) head.classList.toggle("hidden", folderCount === 0);
+  $("folder-count").textContent = folderCount
+    ? t("browser.items", { count: folderCount })
     : "";
-  for (const folder of folders.slice(0, 8)) {
+  for (const folder of folders) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "folder-pill";
+    button.dataset.id = String(folder.id);
     button.title = folder.path;
-    if (state.marked.has(folder.path)) button.classList.add("marked");
+    if (state.marked.has(folder.id)) button.classList.add("marked");
     const name = document.createElement("span");
     name.className = "pill-name";
     name.textContent = folder.name;
@@ -873,10 +1295,13 @@ function renderFolderStrip(entries) {
     count.className = "pill-count";
     count.textContent = String((folder.children || []).length);
     button.append(name, count);
-    button.addEventListener("click", () => navigateTo(folder.path, null));
+    button.addEventListener("click", () => navigateTo(folder.id, null));
     strip.append(button);
   }
 }
+
+let listEntries = [];
+let listRendered = 0;
 
 function renderList(entries) {
   const container = $("file-list");
@@ -888,9 +1313,11 @@ function renderList(entries) {
   gridSentinel = null;
   gridEntries = [];
   gridRendered = 0;
+  listEntries = [];
+  listRendered = 0;
   container.classList.toggle("grid", state.layout === "grid");
   container.replaceChildren();
-  const selectedRow = selectedListPath(entries);
+  const selectedRow = selectedListId(entries);
 
   if (!entries.length) {
     const empty = document.createElement("p");
@@ -898,6 +1325,7 @@ function renderList(entries) {
     empty.style.padding = "14px";
     empty.textContent = t("browser.empty_list");
     container.append(empty);
+    updateLoadMoreButton(0);
     return;
   }
 
@@ -906,59 +1334,131 @@ function renderList(entries) {
     gridSentinel = document.createElement("div");
     gridSentinel.className = "grid-sentinel";
     container.append(gridSentinel);
-    if ("IntersectionObserver" in window) {
-      appendGridBatch(selectedRow);
-    } else {
-      while (gridSentinel) appendGridBatch(selectedRow);
-    }
+    appendGridBatch(selectedRow);
+    const selectedIndex = entries.findIndex((node) => node.id === selectedRow);
+    ensureGridRendered(selectedIndex);
   } else {
-    renderRows(entries, selectedRow);
+    listEntries = entries;
+    listRendered = Math.min(entries.length, LIST_BATCH);
+    renderRows(listEntries.slice(0, listRendered), selectedRow);
+    updateLoadMoreButton(entries.length);
+    const selectedIndex = entries.findIndex((node) => node.id === selectedRow);
+    if (selectedRow !== null && selectedIndex >= listRendered) ensureListRendered(selectedIndex);
   }
 
-  if (state.layout === "grid" && selectedRow) {
-    ensureGridRendered(entries.findIndex((node) => node.path === selectedRow));
-  }
   const selected = container.querySelector(".row.selected, .card.selected");
   if (selected) selected.scrollIntoView({ block: "nearest" });
   container.scrollTop = scroll;
 }
 
+function ensureListRendered(index) {
+  if (state.layout !== "list" || index < 0) return;
+  const selectedRow = selectedListId();
+  while (listRendered <= index && listRendered < listEntries.length) {
+    const start = listRendered;
+    const end = Math.min(listEntries.length, start + LIST_BATCH);
+    renderRows(listEntries.slice(start, end), selectedRow);
+    listRendered = end;
+  }
+  updateLoadMoreButton(listEntries.length);
+}
+
 function ensureGridRendered(index) {
   if (state.layout !== "grid" || index < 0) return;
   let guard = 0;
-  while (gridSentinel && gridRendered <= index && guard < 100) {
+  while (gridSentinel && gridRendered <= index && guard < 1000) {
     appendGridBatch();
     guard += 1;
   }
 }
 
+function loadMoreList() {
+  if (state.layout === "grid") {
+    appendGridBatch(selectedListId());
+    return;
+  }
+  if (listRendered >= listEntries.length) {
+    updateLoadMoreButton(listEntries.length);
+    return;
+  }
+  const selectedRow = selectedListId();
+  const start = listRendered;
+  const end = Math.min(listEntries.length, start + LIST_BATCH);
+  renderRows(listEntries.slice(start, end), selectedRow);
+  listRendered = end;
+  updateLoadMoreButton(listEntries.length);
+}
+
+function dataId(element) {
+  if (!element || element.dataset?.id === undefined) return null;
+  const value = Number(element.dataset.id);
+  return Number.isInteger(value) && value >= 0 ? value : null;
+}
+
 function updateListDecorations() {
-  const selectedRow = selectedListPath();
+  const selectedRow = selectedListId();
   for (const item of $("file-list").querySelectorAll(".row, .card")) {
-    item.classList.toggle("selected", item.dataset.path === selectedRow);
-    item.classList.toggle("marked", state.marked.has(item.dataset.path));
+    const id = dataId(item);
+    item.classList.toggle("selected", id === selectedRow);
+    item.classList.toggle("marked", id !== null && state.marked.has(id));
     if (item.classList.contains("card")) {
-      item.setAttribute("aria-selected", String(item.dataset.path === selectedRow));
+      item.setAttribute("aria-selected", String(id === selectedRow));
       const mark = item.querySelector(".card-mark");
-      if (mark) mark.textContent = state.marked.has(item.dataset.path) ? "●" : "○";
+      if (mark) mark.textContent = state.marked.has(id) ? "●" : "○";
+    } else {
+      const icon = item.querySelector(".icon");
+      if (icon && id !== null) {
+        const node = state.nodes.get(id)?.node;
+        if (node) {
+          icon.textContent = state.marked.has(id)
+            ? "●"
+            : node.kind === "directory"
+              ? "▸"
+              : node.symlink
+                ? "⤷"
+                : "·";
+        }
+      }
     }
+  }
+  for (const pill of $("folder-strip").querySelectorAll(".folder-pill")) {
+    const id = dataId(pill);
+    pill.classList.toggle("marked", id !== null && state.marked.has(id));
   }
 }
 
-function selectNode(path, scroll = true) {
-  state.selectedPath = path;
-  const selectedRow = selectedListPath();
-  if (state.layout === "grid" && selectedRow) {
-    ensureGridRendered(state.entries.findIndex((node) => node.path === selectedRow));
+function updateTileDecorations() {
+  const board = typeof document !== "undefined" && typeof document.getElementById === "function"
+    ? $("tile-board")
+    : null;
+  if (!board || typeof board.querySelectorAll !== "function") return;
+  const selectedRow = selectedListId();
+  for (const card of board.querySelectorAll(".card")) {
+    const id = dataId(card);
+    card.classList.toggle("selected", id === selectedRow);
+    card.classList.toggle("marked", id !== null && state.marked.has(id));
+    card.setAttribute("aria-selected", String(id === selectedRow));
+    const mark = card.querySelector(".card-mark");
+    if (mark) mark.textContent = state.marked.has(id) ? "●" : "○";
   }
-  for (const item of $("file-list").querySelectorAll(".row, .card")) {
-    item.classList.toggle("selected", item.dataset.path === selectedRow);
+}
+
+function selectNode(id, scroll = true) {
+  if (id === null || id === undefined) return;
+  state.selectedId = id;
+  const selectedRow = selectedListId();
+  if (selectedRow !== null) {
+    const index = state.entries.findIndex((node) => node.id === selectedRow);
+    if (state.layout === "grid") ensureGridRendered(index);
+    else ensureListRendered(index);
   }
-  if (scroll && selectedRow) {
+  updateListDecorations();
+  updateTileDecorations();
+  if (scroll && selectedRow !== null) {
     const row = $("file-list").querySelector(
-      `.row[data-path="${cssEscape(selectedRow)}"], .card[data-path="${cssEscape(selectedRow)}"]`,
+      `.row[data-id="${cssEscape(String(selectedRow))}"], .card[data-id="${cssEscape(String(selectedRow))}"]`,
     );
-    if (row) row.scrollIntoView({ block: "nearest" });
+    if (row && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
   }
   renderDetails();
   drawView();
@@ -968,32 +1468,36 @@ function cssEscape(value) {
   return window.CSS && CSS.escape ? CSS.escape(value) : String(value).replace(/"/g, '\\"');
 }
 
-function navigateTo(path, selectPath) {
-  if (!state.nodes.has(path)) return;
-  state.hoverPath = null;
-  state.currentPath = path;
-  if (state.scanning) invoke("prioritize_scan", { path }).catch(() => {});
+function navigateTo(id, selectId) {
+  if (!state.nodes.has(id)) return;
+  state.hoverId = null;
+  state.currentId = id;
+  if (state.scanning) {
+    const target = state.nodes.get(id)?.node;
+    if (target) invoke("prioritize_scan", { path: target.path }).catch(() => {});
+  }
   state.liveLimit = 30;
-  state.selectedPath = selectPath || null;
+  state.selectedId = selectId === null || selectId === undefined ? null : selectId;
   resetZoom();
   renderBrowser();
 }
 
 function openNode(node) {
-  if (!node || node.kind !== "directory") {
+  const target = node && state.nodes.get(node.id)?.node ? state.nodes.get(node.id).node : node;
+  if (!target || target.kind !== "directory") {
     toast(t("toast.only_dirs"), "");
     return;
   }
-  navigateTo(node.path, null);
+  navigateTo(target.id, null);
 }
 
 function goUp() {
-  const parent = parentPathOf(state.currentPath);
-  if (!parent) {
+  const parent = parentIdOf(state.currentId);
+  if (parent === null || parent === undefined) {
     toast(t("toast.at_root"), "");
     return;
   }
-  const previous = state.currentPath;
+  const previous = state.currentId;
   navigateTo(parent, previous);
 }
 
@@ -1004,7 +1508,11 @@ function resetZoom() {
 /* ----------------------------------------------------------------- details */
 
 function selectedOrCurrent() {
-  return state.nodes.get(state.selectedPath)?.node || currentNode();
+  if (state.selectedId !== null && state.selectedId !== undefined) {
+    const selected = state.nodes.get(state.selectedId)?.node;
+    if (selected) return selected;
+  }
+  return currentNode();
 }
 
 function renderDetails() {
@@ -1018,8 +1526,8 @@ function renderDetails() {
   const rows = [
     [t("details.size_on_disk"), human(node.size)],
     [t("details.apparent_size"), human(node.apparent_size)],
-    [t("details.files"), (node.files || 0).toLocaleString()],
-    [t("details.directories"), (node.dirs || 0).toLocaleString()],
+    [t("details.files"), Number(node.files || 0).toLocaleString()],
+    [t("details.directories"), Number(node.dirs || 0).toLocaleString()],
     [t("details.depth"), String(node.depth)],
     [t("details.modified"), formatDate(node.modified_unix)],
     [t("details.hidden"), t(node.hidden ? "details.yes" : "details.no")],
@@ -1050,23 +1558,25 @@ function renderDetails() {
     issues.classList.add("hidden");
   }
 
-  $("btn-mark").textContent = t(state.marked.has(node.path) ? "details.unmark" : "details.mark");
+  $("btn-mark").textContent = t(state.marked.has(node.id) ? "details.unmark" : "details.mark");
   $("btn-open").disabled = node.kind !== "directory";
 
   const totals = state.report.totals;
   $("totals-line").textContent = t("details.totals", {
     size: human(totals.size),
-    files: totals.files.toLocaleString(),
-    dirs: totals.dirs.toLocaleString(),
-    issues: totals.issues.toLocaleString(),
+    files: Number(totals.files || 0).toLocaleString(),
+    dirs: Number(totals.dirs || 0).toLocaleString(),
+    issues: Number(totals.issues || 0).toLocaleString(),
   });
 }
 
-function toggleMark(path) {
-  if (!path) return;
-  if (state.marked.has(path)) state.marked.delete(path);
-  else state.marked.add(path);
+function toggleMark(id) {
+  if (id === null || id === undefined) return;
+  if (!state.nodes.has(id)) return;
+  if (state.marked.has(id)) state.marked.delete(id);
+  else state.marked.add(id);
   updateListDecorations();
+  updateTileDecorations();
   renderMarkBar();
   renderDetails();
   drawView();
@@ -1074,7 +1584,7 @@ function toggleMark(path) {
 
 function markedSize() {
   let total = 0;
-  for (const path of state.marked) total += state.nodes.get(path)?.node.size || 0;
+  for (const id of state.marked) total += Number(state.nodes.get(id)?.node.size) || 0;
   return total;
 }
 
@@ -1092,7 +1602,7 @@ function renderMarkBar() {
 function deleteTargets() {
   if (state.marked.size) return [...state.marked];
   const node = selectedOrCurrent();
-  return node ? [node.path] : [];
+  return node && isEntryId(node.id) ? [node.id] : [];
 }
 
 /* ----------------------------------------------------------------- treemap */
@@ -1155,6 +1665,15 @@ function roundRectPath(context, x, y, width, height, radius) {
   context.closePath();
 }
 
+function sizeSortedEntries(entries) {
+  if (state.sizeCache && state.sizeCache.source === entries) return state.sizeCache.entries;
+  const sorted = entries
+    .filter((node) => (Number(node.size) || 0) > 0)
+    .sort((a, b) => (Number(b.size) || 0) - (Number(a.size) || 0));
+  state.sizeCache = { source: entries, entries: sorted };
+  return sorted;
+}
+
 function drawTreemap() {
   if (!state.report) return;
   const { canvas, width, height, ratio } = resetCanvasSize();
@@ -1162,9 +1681,7 @@ function drawTreemap() {
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
   context.clearRect(0, 0, width, height);
 
-  const entries = state.entries
-    .filter((node) => node.size > 0)
-    .sort((a, b) => b.size - a.size);
+  const entries = sizeSortedEntries(state.entries);
 
   state.rects = [];
   partition(entries, 0, 0, width, height, state.rects);
@@ -1183,7 +1700,7 @@ function drawTreemap() {
   const muted = token("--muted");
   const sans = token("--sans", "sans-serif");
   const mono = token("--mono", "monospace");
-  const selectedInView = state.rects.some((rect) => rect.path === state.selectedPath);
+  const selectedInView = state.rects.some((rect) => rect.id === state.selectedId);
   const tint = document.documentElement.dataset.theme === "light" ? 0.24 : 0.34;
   const gap = 3;
 
@@ -1196,9 +1713,9 @@ function drawTreemap() {
     const w = Math.max(1, rect.w - inset);
     const h = Math.max(1, rect.h - inset);
     const radius = Math.min(11, w / 4, h / 4);
-    const selected = rect.path === state.selectedPath;
-    const marked = state.marked.has(rect.path);
-    const hovered = rect.path === state.hoverPath;
+    const selected = rect.id === state.selectedId;
+    const marked = isEntryId(rect.id) && state.marked.has(rect.id);
+    const hovered = rect.id === state.hoverId;
     const dimmed = selectedInView && !selected && !marked ? 0.72 : 1;
 
     context.save();
@@ -1283,13 +1800,38 @@ function miniTone(index) {
   return `mini-tone-${(index % 6) + 1}`;
 }
 
+let tileSource = null;
+let tileRenderedLimit = 0;
+let tileRenderedLang = null;
+let tileChildrenVersion = -1;
+let tileChildrenCache = new Map();
+
+function previewChildren(node) {
+  if (tileChildrenVersion !== state.treeVersion) {
+    tileChildrenVersion = state.treeVersion;
+    tileChildrenCache = new Map();
+  }
+  if (tileChildrenCache.has(node.id)) return tileChildrenCache.get(node.id);
+  const children = (node.children || [])
+    .filter((child) => (Number(child.size) || 0) > 0)
+    .slice()
+    .sort((a, b) => (Number(b.size) || 0) - (Number(a.size) || 0))
+    .slice(0, 6);
+  tileChildrenCache.set(node.id, children);
+  return children;
+}
+
 function renderTileBoard() {
   const board = $("tile-board");
   const scroll = board.scrollTop;
-  board.replaceChildren();
-  $("empty-map").classList.add("hidden");
-  const entries = state.entries.filter((node) => node.size > 0);
+  const source = state.entries;
+  const entries = source.filter((node) => (Number(node.size) || 0) > 0);
   if (!entries.length) {
+    tileSource = null;
+    tileRenderedLimit = 0;
+    tileRenderedLang = null;
+    board.replaceChildren();
+    $("empty-map").classList.add("hidden");
     const empty = document.createElement("p");
     empty.className = "muted tiny tile-empty";
     empty.textContent = t("browser.empty_list");
@@ -1297,17 +1839,35 @@ function renderTileBoard() {
     board.scrollTop = scroll;
     return;
   }
+  if (
+    tileSource === source &&
+    tileRenderedLimit === state.tileLimit &&
+    tileRenderedLang === currentLang &&
+    board.children.length > 0
+  ) {
+    updateTileDecorations();
+    board.scrollTop = scroll;
+    return;
+  }
+  tileSource = source;
+  tileRenderedLimit = state.tileLimit;
+  tileRenderedLang = currentLang;
+  board.replaceChildren();
+  $("empty-map").classList.add("hidden");
 
-  const selectedRow = selectedListPath();
-  entries.forEach((node) => {
+  const selectedRow = selectedListId();
+  const limit = Math.max(1, Number(state.tileLimit) || 120);
+  const visible = entries.slice(0, limit);
+  const fragment = document.createDocumentFragment();
+  for (const node of visible) {
     const card = document.createElement("article");
     card.className = `card tile-card ${node.kind === "directory" ? "folder" : "file"} ${cardTone(node)}`;
-    card.dataset.path = node.path;
+    card.dataset.id = String(node.id);
     card.setAttribute("role", "option");
-    card.setAttribute("aria-selected", String(node.path === selectedRow));
+    card.setAttribute("aria-selected", String(node.id === selectedRow));
     card.title = `${node.name}\n${node.path}`;
-    if (node.path === selectedRow) card.classList.add("selected");
-    if (state.marked.has(node.path)) card.classList.add("marked");
+    if (node.id === selectedRow) card.classList.add("selected");
+    if (state.marked.has(node.id)) card.classList.add("marked");
 
     const top = document.createElement("div");
     top.className = "card-top";
@@ -1317,12 +1877,12 @@ function renderTileBoard() {
     const mark = document.createElement("button");
     mark.type = "button";
     mark.className = "card-mark";
-    mark.textContent = state.marked.has(node.path) ? "●" : "○";
+    mark.textContent = state.marked.has(node.id) ? "●" : "○";
     mark.title = t("mark.tooltip");
     mark.setAttribute("aria-label", t("mark.tooltip"));
     mark.addEventListener("click", (event) => {
       event.stopPropagation();
-      toggleMark(node.path);
+      toggleMark(node.id);
     });
     top.append(icon, mark);
 
@@ -1333,16 +1893,12 @@ function renderTileBoard() {
     const preview = document.createElement("div");
     preview.className = "tile-preview";
     if (node.kind === "directory") {
-      const children = (node.children || [])
-        .filter((child) => child.size > 0)
-        .slice()
-        .sort((a, b) => b.size - a.size)
-        .slice(0, 6);
+      const children = previewChildren(node);
       if (children.length) {
         children.forEach((child, index) => {
           const segment = document.createElement("span");
           segment.className = miniTone(index);
-          segment.style.flexGrow = String(Math.max(1, child.size));
+          segment.style.flexGrow = String(Math.max(1, Number(child.size) || 0));
           segment.title = `${child.name} · ${human(child.size)}`;
           preview.append(segment);
         });
@@ -1364,21 +1920,33 @@ function renderTileBoard() {
     const size = document.createElement("strong");
     size.textContent = human(node.size);
     const files = document.createElement("span");
-    files.textContent = t("browser.files_count", { count: (node.files || 0).toLocaleString() });
+    files.textContent = t("browser.files_count", { count: Number(node.files || 0).toLocaleString() });
     const date = document.createElement("span");
     date.className = "tile-date";
     date.textContent = shortDate(node.modified_unix);
     stats.append(size, files, date);
 
     card.append(top, name, preview, stats);
-    card.addEventListener("click", () => selectNode(node.path, false));
+    card.addEventListener("click", () => selectNode(node.id, false));
     card.addEventListener("dblclick", () => openNode(node));
-    board.append(card);
-  });
+    fragment.append(card);
+  }
+  board.append(fragment);
+
+  const remaining = entries.length - visible.length;
+  if (remaining > 0) {
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "ghost small tile-more";
+    more.textContent = t("browser.show_more_count", { count: remaining.toLocaleString() });
+    more.addEventListener("click", () => {
+      state.tileLimit = (Number(state.tileLimit) || 120) + 120;
+      renderTileBoard();
+    });
+    board.append(more);
+  }
   board.scrollTop = scroll;
 }
-
-/* ------------------------------------------------------------ radial views */
 
 function drawView() {
   if (!state.report) return;
@@ -1397,24 +1965,30 @@ function drawView() {
 }
 
 function radialEntries() {
-  const entries = state.entries
-    .filter((node) => node.size > 0)
-    .slice()
-    .sort((a, b) => b.size - a.size);
-  if (state.query && state.globalSearch) return entries;
-  return entries.map((node) => radialEntry(node, 0));
+  const source = state.entries;
+  if (state.radialCache && state.radialCache.source === source) {
+    return state.radialCache.entries;
+  }
+  const entries = sizeSortedEntries(source);
+  const result = state.query && state.globalSearch
+    ? entries
+    : entries.map((node) => radialEntry(node, 0));
+  state.radialCache = { source, entries: result };
+  return result;
 }
 
 function radialEntry(node, depth) {
   const children =
     depth < 2 && Array.isArray(node.children)
       ? node.children
-          .filter((child) => child.size > 0 && passesFilters(child) && matchesName(child))
-          .sort((a, b) => b.size - a.size)
+          .filter((child) => (Number(child.size) || 0) > 0 && passesFilters(child) && matchesName(child))
+          .slice()
+          .sort((a, b) => (Number(b.size) || 0) - (Number(a.size) || 0))
           .slice(0, 28)
           .map((child) => radialEntry(child, depth + 1))
       : [];
   return {
+    id: node.id,
     path: node.path,
     name: node.name,
     size: node.size,
@@ -1559,11 +2133,11 @@ function drawRadial() {
     context.fillStyle = color;
     context.fill();
     context.globalAlpha = 1;
-    if (sector.path && sector.path === state.selectedPath) {
+    if (isEntryId(sector.id) && sector.id === state.selectedId) {
       context.strokeStyle = selectedColor;
       context.lineWidth = 2.5;
       context.stroke();
-    } else if (sector.path && state.marked.has(sector.path)) {
+    } else if (isEntryId(sector.id) && state.marked.has(sector.id)) {
       context.strokeStyle = markedColor;
       context.lineWidth = 2;
       context.stroke();
@@ -1628,8 +2202,8 @@ function drawDots() {
   const markedColor = token("--chart-marked");
   for (const dot of layout.dots) {
     const color = colorFor(dot.entry);
-    const selected = dot.entry.path === state.selectedPath;
-    const marked = state.marked.has(dot.entry.path);
+    const selected = isEntryId(dot.entry.id) && dot.entry.id === state.selectedId;
+    const marked = isEntryId(dot.entry.id) && state.marked.has(dot.entry.id);
     context.globalAlpha = selected || marked ? 0.28 : 0.16;
     context.fillStyle = color;
     context.beginPath();
@@ -1706,22 +2280,42 @@ function deleteStats(outcome) {
 }
 
 async function openDelete(permanent) {
-  if (state.scanning || !state.streamComplete) { toast(t(state.scanning ? "scan.busy" : "scan.incomplete")); return; }
+  if (state.scanning) {
+    toast(t("scan.busy"));
+    return;
+  }
+  if (!state.streamComplete || state.liveRecoveryFailed) {
+    toast(t(state.liveRecoveryFailed ? "scan.recovery_failed" : "scan.incomplete"));
+    return;
+  }
   const targets = deleteTargets();
-  if (!targets.length) {
+  if (state.rootProvisional || !targets.length) {
     toast(t("delete.select_first"), "error");
     return;
   }
+  const scanId = currentScanId();
+  const generation = String(state.scanGeneration);
+  const token = ++state.deletePreviewToken;
   try {
-    const plan = await invoke("preview_delete", { paths: targets, permanent });
-    state.plan = plan;
-    state.deleteTargets = targets;
-    state.deletePermanent = permanent;
+    const plan = await invoke("preview_delete", { scanId, entryIds: targets, permanent });
+    if (token !== state.deletePreviewToken || isStaleScan(generation) || state.scanning) return;
+    if (!state.streamComplete || state.liveRecoveryFailed) return;
+    const canConfirm = plan.blocked === 0 && plan.executable;
+    state.deleteDialog = { scanId, entryIds: targets.slice(), permanent, canConfirm };
     renderDeleteModal(plan, permanent);
     $("delete-modal").classList.remove("hidden");
   } catch (error) {
-    toast(String(error), "error");
+    if (token === state.deletePreviewToken) {
+      toast(String(error && error.message ? error.message : error), "error");
+    }
   }
+}
+
+function closeDeleteModal() {
+  state.deletePreviewToken += 1;
+  state.deleteDialog = null;
+  const modal = $("delete-modal");
+  if (modal) modal.classList.add("hidden");
 }
 
 function renderDeleteModal(plan, permanent) {
@@ -1808,18 +2402,38 @@ function renderDeleteModal(plan, permanent) {
 }
 
 async function runDelete(dryRun) {
+  const dialog = state.deleteDialog;
+  if (!dialog || !dialog.entryIds?.length) return;
+  if (isStaleScan(dialog.scanId) || state.scanning || !state.streamComplete) {
+    toast(t("delete.scan_changed"), "error");
+    closeDeleteModal();
+    return;
+  }
+  if (!dryRun && !dialog.canConfirm) return;
   const confirmation = $("phrase-input") ? $("phrase-input").value : null;
   $("btn-delete-confirm").disabled = true;
   $("btn-dry-run").disabled = true;
   try {
     const outcome = await invoke("delete", {
-      paths: state.deleteTargets,
-      permanent: state.deletePermanent,
+      scanId: dialog.scanId,
+      entryIds: dialog.entryIds.slice(),
+      permanent: dialog.permanent,
       dryRun,
       confirmation,
       journal: null,
     });
-    renderDeleteResults(outcome);
+    if (isStaleScan(dialog.scanId)) return;
+    if (state.deleteDialog === dialog) {
+      renderDeleteResults(outcome);
+      if (dryRun) {
+        $("btn-delete-confirm").disabled = !dialog.canConfirm;
+        $("btn-dry-run").disabled = false;
+      } else {
+        setTimeout(() => {
+          if (state.deleteDialog === dialog) closeDeleteModal();
+        }, 1600);
+      }
+    }
     if (!dryRun) {
       const stats = deleteStats(outcome);
       const failures = outcome.results.filter(
@@ -1827,12 +2441,14 @@ async function runDelete(dryRun) {
       ).length;
       if (failures) toast(t("delete.failed_targets", { count: failures }), "error");
       else toast(t("delete.removed_toast", { count: stats.count }), "success");
-      await refreshAfterDelete(outcome);
+      refreshAfterDelete(outcome, dialog);
     }
   } catch (error) {
-    toast(String(error), "error");
-    $("btn-delete-confirm").disabled = false;
-    $("btn-dry-run").disabled = false;
+    toast(String(error && error.message ? error.message : error), "error");
+    if (state.deleteDialog === dialog) {
+      $("btn-delete-confirm").disabled = !dialog.canConfirm;
+      $("btn-dry-run").disabled = false;
+    }
   }
 }
 
@@ -1869,20 +2485,25 @@ function renderDeleteResults(outcome) {
     error.textContent = t("delete.journal_error", { error: outcome.journal_error });
     box.append(error);
   }
-  $("btn-dry-run").disabled = false;
-  $("btn-delete-confirm").disabled = false;
-  if (!outcome.dry_run) {
-    setTimeout(() => $("delete-modal").classList.add("hidden"), 1600);
-  }
 }
 
-async function refreshAfterDelete(outcome) {
-  const removedRoot = state.deleteTargets.includes(state.rootPath);
-  if (removedRoot || !state.rootPath) {
+function refreshAfterDelete(outcome, dialog) {
+  const rootNode = state.rootId !== null ? state.nodes.get(state.rootId)?.node : null;
+  const removedRoot = dialog.entryIds.includes(state.rootId) && outcome.results.some(
+    (result) => result.path === rootNode?.path && (result.status === "trashed" || result.status === "deleted"),
+  );
+  if (removedRoot || !rootNode) {
     setTimeout(() => showScreen("start"), 1400);
     return;
   }
-  setTimeout(() => startScan(state.rootPath), 700);
+  const rootPath = rootNode.path;
+  const deletedScanId = dialog.scanId;
+  if (state.refreshTimer) clearTimeout(state.refreshTimer);
+  state.refreshTimer = setTimeout(() => {
+    state.refreshTimer = null;
+    if (isStaleScan(deletedScanId) || state.scanning) return;
+    startScan(rootPath);
+  }, 700);
 }
 
 /* ------------------------------------------------------------------ export */
@@ -1916,10 +2537,10 @@ async function exportAs(format) {
 
 function moveSelection(delta) {
   if (!state.entries.length) return;
-  const currentIndex = state.entries.findIndex((node) => node.path === state.selectedPath);
+  const currentIndex = state.entries.findIndex((node) => node.id === state.selectedId);
   let next = currentIndex < 0 ? (delta > 0 ? 0 : state.entries.length - 1) : currentIndex + delta;
   next = Math.max(0, Math.min(state.entries.length - 1, next));
-  selectNode(state.entries[next].path, true);
+  selectNode(state.entries[next].id, true);
 }
 
 function cycleSort() {
@@ -1963,6 +2584,8 @@ function bindEvents() {
     catch (error) { $("btn-live-cancel").disabled = false; toast(String(error), "error"); }
   });
   $("btn-live-more").addEventListener("click", () => { state.liveLimit += 30; renderBrowser(); });
+  const listMore = $("btn-list-more");
+  if (listMore) listMore.addEventListener("click", loadMoreList);
   for (const button of document.querySelectorAll("[data-theme-choice]")) {
     button.addEventListener("click", () => applyTheme(button.dataset.themeChoice));
   }
@@ -1978,7 +2601,8 @@ function bindEvents() {
   $("btn-help").addEventListener("click", () => $("help-modal").classList.remove("hidden"));
   $("btn-help-close").addEventListener("click", () => $("help-modal").classList.add("hidden"));
   $("btn-rescan").addEventListener("click", () => {
-    if (state.rootPath) startScan(state.rootPath);
+    const root = state.rootId !== null ? state.nodes.get(state.rootId)?.node : null;
+    if (root && root.path) startScan(root.path);
     else showScreen("start");
   });
 
@@ -2032,6 +2656,7 @@ function bindEvents() {
   $("btn-clear-marks").addEventListener("click", () => {
     state.marked.clear();
     updateListDecorations();
+    updateTileDecorations();
     renderMarkBar();
     renderDetails();
     drawView();
@@ -2045,14 +2670,14 @@ function bindEvents() {
   });
   $("btn-mark").addEventListener("click", () => {
     const node = selectedOrCurrent();
-    if (node) toggleMark(node.path);
+    if (node) toggleMark(node.id);
   });
   document.querySelectorAll("[data-export]").forEach((button) => {
     button.addEventListener("click", () => exportAs(button.dataset.export));
   });
 
-  $("btn-delete-close").addEventListener("click", () => $("delete-modal").classList.add("hidden"));
-  $("btn-delete-cancel").addEventListener("click", () => $("delete-modal").classList.add("hidden"));
+  $("btn-delete-close").addEventListener("click", closeDeleteModal);
+  $("btn-delete-cancel").addEventListener("click", closeDeleteModal);
   $("btn-dry-run").addEventListener("click", () => runDelete(true));
   $("btn-delete-confirm").addEventListener("click", () => runDelete(false));
 
@@ -2070,17 +2695,18 @@ function bindEvents() {
     const point = canvasPoint(event);
     const rect = hitTestPoint(point);
     const tooltip = $("tooltip");
-    const hovered = rect?.path || null;
-    if (state.view === "mosaic" && state.hoverPath !== hovered) {
-      state.hoverPath = hovered;
+    const hovered = rect && isEntryId(rect.id) ? rect.id : null;
+    if (state.view === "mosaic" && state.hoverId !== hovered) {
+      state.hoverId = hovered;
       drawView();
     }
     if (!rect) {
       tooltip.classList.add("hidden");
       return;
     }
+    const hoveredNode = isEntryId(rect.id) ? state.nodes.get(rect.id)?.node : null;
     tooltip.textContent = t("toast.tooltip", {
-      path: rect.path || t("view.other"),
+      path: (hoveredNode && hoveredNode.path) || rect.path || t("view.other"),
       size: human(rect.size),
       files: (rect.files || 0).toLocaleString(),
     });
@@ -2094,8 +2720,8 @@ function bindEvents() {
 
   canvas.addEventListener("mouseleave", () => {
     $("tooltip").classList.add("hidden");
-    if (state.hoverPath) {
-      state.hoverPath = null;
+    if (state.hoverId !== null && state.hoverId !== undefined) {
+      state.hoverId = null;
       if (state.view === "mosaic") drawView();
     }
   });
@@ -2120,7 +2746,7 @@ function bindEvents() {
     if (dragging && dragging.moved) return;
     const point = canvasPoint(event);
     const rect = hitTestPoint(point);
-    if (rect && rect.path) selectNode(rect.path, true);
+    if (rect && isEntryId(rect.id)) selectNode(rect.id, true);
   });
 
   canvas.addEventListener("dblclick", (event) => {
@@ -2159,7 +2785,7 @@ function handleKey(event) {
 
   if (event.key === "Escape") {
     if (!$("delete-modal").classList.contains("hidden")) {
-      $("delete-modal").classList.add("hidden");
+      closeDeleteModal();
       return;
     }
     if (!$("help-modal").classList.contains("hidden")) {
@@ -2200,10 +2826,10 @@ function handleKey(event) {
       break;
     }
     case "g":
-      if (state.entries.length) selectNode(state.entries[0].path, true);
+      if (state.entries.length) selectNode(state.entries[0].id, true);
       break;
     case "G":
-      if (state.entries.length) selectNode(state.entries[state.entries.length - 1].path, true);
+      if (state.entries.length) selectNode(state.entries[state.entries.length - 1].id, true);
       break;
     case "Enter":
     case "l": {
@@ -2234,7 +2860,7 @@ function handleKey(event) {
       break;
     case " ":
       event.preventDefault();
-      if (state.selectedPath) toggleMark(state.selectedPath);
+      if (state.selectedId !== null && state.selectedId !== undefined) toggleMark(state.selectedId);
       break;
     case "s":
       cycleSort();
@@ -2281,6 +2907,18 @@ function handleKey(event) {
 
 /* --------------------------------------------------------------------- init */
 
+async function setupScanEventListeners() {
+  await listen("scan-progress", (event) => {
+    const payload = event.payload || {};
+    if (state.scanning && String(payload.scanId) === currentScanId()) {
+      updateProgress(payload.progress || {});
+    }
+  });
+  await listen("scan-entries", (event) => {
+    receiveLiveBatch(event.payload || {});
+  });
+}
+
 async function init() {
   const savedLang = localStorage.getItem("diskravel-lang");
   const preferredLang =
@@ -2298,6 +2936,20 @@ async function init() {
   syncPreferenceControls();
   renderRecents();
 
+  const scanButton = $("btn-scan");
+  state.listenersReady = false;
+  if (scanButton) scanButton.disabled = true;
+  try {
+    await setupScanEventListeners();
+    state.listenersReady = true;
+    if (scanButton) scanButton.disabled = false;
+  } catch (error) {
+    state.listenersReady = false;
+    if (scanButton) scanButton.disabled = true;
+    toast(t("toast.bridge_unavailable", { error }), "error");
+  }
+  setScanControls();
+
   try {
     const initial = await invoke("initial_state");
     $("path-input").value = initial.cwd || initial.home || "";
@@ -2313,13 +2965,6 @@ async function init() {
       button.addEventListener("click", () => startScan(quick.path));
       container.append(button);
     }
-    await listen("scan-progress", (event) => {
-      const payload = event.payload || {};
-      if (state.scanning && payload.scanId === String(state.scanGeneration)) updateProgress(payload.progress || {});
-    });
-    await listen("scan-entries", (event) => {
-      receiveLiveBatch(event.payload || {});
-    });
   } catch (error) {
     toast(t("toast.bridge_unavailable", { error }), "error");
   }

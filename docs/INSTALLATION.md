@@ -16,7 +16,7 @@ Diskravel распространяется как набор из трёх ис�
 | Компонент | Минимум |
 |---|---|
 | ОС | Windows 10/11, macOS 12+, Linux x86_64/aarch64 |
-| Rust (сборка из исходников) | 1.85+ (edition 2021) |
+| Rust (сборка из исходников) | 1.92+ (edition 2021) |
 | Диск | ~300 МБ для debug-сборки, ~60 МБ для release-бинарников |
 | GUI на Linux | WebKitGTK 4.1 и GTK 3 |
 | GUI на Windows | WebView2 (есть в Windows 11; для Windows 10 — Evergreen Runtime) |
@@ -133,7 +133,7 @@ winget install Rustlang.Rustup
 Проверьте версию:
 
 ```bash
-rustc --version   # 1.85 или новее
+rustc --version   # 1.92 или новее
 cargo --version
 ```
 

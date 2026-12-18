@@ -132,6 +132,7 @@
         const r0 = innerRadius + ringStep * depth;
         const r1 = r0 + ringStep;
         sectors.push({
+          id: wedge.id === undefined ? null : wedge.id,
           path: wedge.path || null,
           name: wedge.name,
           size: wedge.size,

@@ -18,7 +18,7 @@
 
 ## Требования
 
-- Rust 1.85+ (edition 2021).
+- Rust 1.92+ (edition 2021).
 - `rustfmt` и `clippy`.
 - Git с настроенными `user.name` и `user.email`.
 
